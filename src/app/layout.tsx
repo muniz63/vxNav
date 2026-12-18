@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,9 +14,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#0c0c12",
+};
+
 export const metadata: Metadata = {
-  title: "vxNav - 个人书签导航",
-  description: "vxNav - 记录每一次启航。支持跨端多设备同步、分类管理与快捷收藏的个人网址导航系统。",
+  title: "NavLab - 个人书签导航",
+  description: "NavLab - 记录每一次启航。支持跨端多设备同步、分类管理与快捷收藏的个人网址导航系统。",
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
@@ -41,6 +46,7 @@ export default function RootLayout({
     >
       <body className="min-h-screen">
         <ThemeProvider>{children}</ThemeProvider>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

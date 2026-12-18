@@ -62,21 +62,8 @@ function getDatabase(): Database.Database {
 
 export const db = getDatabase();
 
-// Password utilities using native node crypto
-export function hashPassword(password: string): { salt: string; hash: string } {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto
-    .pbkdf2Sync(password, salt, 10000, 64, "sha512")
-    .toString("hex");
-  return { salt, hash };
-}
-
-export function verifyPassword(password: string, salt: string, hash: string): boolean {
-  const verifyHash = crypto
-    .pbkdf2Sync(password, salt, 10000, 64, "sha512")
-    .toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(verifyHash, "hex"));
-}
+// Password utilities live in ./password (kept DB-free for tests).
+export { hashPassword, verifyPassword, needsPasswordUpgrade } from "./password";
 
 export function generateSessionToken(): string {
   return crypto.randomBytes(32).toString("hex");

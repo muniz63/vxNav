@@ -5,11 +5,13 @@ import { Bookmark, Folder, Settings, SearchEngine } from "@/types";
 import { DEFAULT_BOOKMARKS, DEFAULT_FOLDERS, DEFAULT_SETTINGS } from "@/lib/constants";
 import { stripEmojis } from "@/lib/utils";
 import { parseBrowserBookmarkHtml, generateBrowserBookmarkHtml } from "@/lib/bookmarkParser";
+import { mergeSyncData, SyncData } from "@/lib/syncMerge";
 
 const STORAGE_KEY_FOLDERS = "nav_obsidian_folders_v1";
 const STORAGE_KEY_BOOKMARKS = "nav_obsidian_bookmarks_v1";
 const STORAGE_KEY_SETTINGS = "nav_obsidian_settings_v1";
 const STORAGE_KEY_CLEANED_BUILTINS = "nav_obsidian_cleaned_builtins_v2";
+const STORAGE_KEY_SYNC_META = "nav_obsidian_sync_meta_v1";
 
 const BUILTIN_FOLDER_IDS = new Set(["fav", "ai", "dev", "design", "tools"]);
 const BUILTIN_BOOKMARK_IDS = new Set([
@@ -62,12 +64,74 @@ export function useBookmarkStore() {
   const isPullingRef = useRef<boolean>(false);
   const isPushingRef = useRef<boolean>(false);
   const syncDebounceTimer = useRef<NodeJS.Timeout | null>(null);
-  const pendingPushDataRef = useRef<{
-    folders: Folder[];
-    bookmarks: Bookmark[];
-    settings: Settings;
-  } | null>(null);
+  const pendingPushDataRef = useRef<SyncData | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
+  const baseDataRef = useRef<SyncData | null>(null); // last synced snapshot
+  const baseUserIdRef = useRef<string | null>(null);
+  const dirtyRef = useRef<boolean>(false); // local changes not yet confirmed by server
+  const currentDataRef = useRef<SyncData>({ folders, bookmarks, settings });
+  const pushLoopRef = useRef<Promise<void> | null>(null);
+  const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const retryAttemptRef = useRef<number>(0);
+  const runPushLoopRef = useRef<(() => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    currentDataRef.current = { folders, bookmarks, settings };
+  }, [folders, bookmarks, settings]);
+
+  const persistSyncMeta = useCallback(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_SYNC_META,
+        JSON.stringify({
+          userId: baseUserIdRef.current,
+          version: localVersionRef.current,
+          dirty: dirtyRef.current,
+          base: baseDataRef.current,
+        })
+      );
+    } catch {}
+  }, []);
+
+  const readLocalData = useCallback((): SyncData => {
+    try {
+      const sf = localStorage.getItem(STORAGE_KEY_FOLDERS);
+      const sb = localStorage.getItem(STORAGE_KEY_BOOKMARKS);
+      const ss = localStorage.getItem(STORAGE_KEY_SETTINGS);
+      if (sf && sb) {
+        return {
+          folders: JSON.parse(sf),
+          bookmarks: JSON.parse(sb),
+          settings: ss ? { ...DEFAULT_SETTINGS, ...JSON.parse(ss) } : currentDataRef.current.settings,
+        };
+      }
+    } catch {}
+    return currentDataRef.current;
+  }, []);
+
+  const applyData = useCallback(
+    (data: SyncData, base: SyncData, version: number, dirty: boolean) => {
+      isPullingRef.current = true;
+      baseDataRef.current = base;
+      localVersionRef.current = version;
+      dirtyRef.current = dirty;
+      currentDataRef.current = data;
+      setFolders(data.folders);
+      setBookmarks(data.bookmarks);
+      setSettings({ ...DEFAULT_SETTINGS, ...data.settings });
+      try {
+        localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(data.folders));
+        localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(data.bookmarks));
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(data.settings));
+      } catch {}
+      persistSyncMeta();
+      setTimeout(() => {
+        isPullingRef.current = false;
+      }, 200);
+    },
+    [persistSyncMeta]
+  );
 
   // Load from local storage
   useEffect(() => {
@@ -120,6 +184,16 @@ export function useBookmarkStore() {
         localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(loadedFolders));
         localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(loadedBookmarks));
       }
+
+      try {
+        const meta = JSON.parse(localStorage.getItem(STORAGE_KEY_SYNC_META) || "null");
+        if (meta && typeof meta.version === "number") {
+          localVersionRef.current = meta.version;
+          baseDataRef.current = meta.base ?? null;
+          baseUserIdRef.current = meta.userId ?? null;
+          dirtyRef.current = Boolean(meta.dirty);
+        }
+      } catch {}
 
       setFolders(loadedFolders);
       setBookmarks(loadedBookmarks);
@@ -179,27 +253,19 @@ export function useBookmarkStore() {
     channel.onmessage = (event) => {
       const msg = event.data;
       if (!msg || msg.type !== "SYNC_STATE_BROADCAST") return;
-
       const { folders: newFolders, bookmarks: newBookmarks, settings: newSettings, version, updatedAt } =
         msg.payload || {};
-      if (typeof version === "number" && version >= localVersionRef.current) {
-        localVersionRef.current = version;
-        isPullingRef.current = true;
-        if (Array.isArray(newFolders)) setFolders(newFolders);
-        if (Array.isArray(newBookmarks)) setBookmarks(newBookmarks);
-        if (newSettings) setSettings(newSettings);
+      // Never overwrite unsynced local changes; the push path will 409-merge.
+      if (dirtyRef.current || pendingPushDataRef.current) return;
+      if (typeof version === "number" && version > localVersionRef.current) {
+        const data: SyncData = {
+          folders: Array.isArray(newFolders) ? newFolders : [],
+          bookmarks: Array.isArray(newBookmarks) ? newBookmarks : [],
+          settings: newSettings || currentDataRef.current.settings,
+        };
+        applyData(data, data, version, false);
         setLastSyncedAt(updatedAt || Date.now());
         setSyncStatus("synced");
-
-        try {
-          if (Array.isArray(newFolders)) localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(newFolders));
-          if (Array.isArray(newBookmarks)) localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(newBookmarks));
-          if (newSettings) localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(newSettings));
-        } catch {}
-
-        setTimeout(() => {
-          isPullingRef.current = false;
-        }, 150);
       }
     };
 
@@ -207,107 +273,155 @@ export function useBookmarkStore() {
       channel.close();
       broadcastChannelRef.current = null;
     };
-  }, []);
+  }, [applyData]);
 
-  // 1. Core push function
-  const executePush = useCallback(
-    async (pushData: { folders: Folder[]; bookmarks: Bookmark[]; settings: Settings }) => {
-      if (!user) return;
-      isPushingRef.current = true;
-      setSyncStatus("syncing");
-      try {
-        const res = await fetch("/api/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            folders: pushData.folders,
-            bookmarks: pushData.bookmarks,
-            settings: pushData.settings,
-            clientVersion: localVersionRef.current,
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          localVersionRef.current = data.version;
-          setSyncStatus("synced");
-          setLastSyncedAt(data.updated_at);
-
-          // Broadcast to other tabs on the same machine
-          broadcastChannelRef.current?.postMessage({
-            type: "SYNC_STATE_BROADCAST",
-            payload: {
-              folders: pushData.folders,
-              bookmarks: pushData.bookmarks,
-              settings: pushData.settings,
-              version: data.version,
-              updatedAt: data.updated_at,
-            },
+  // Serialized push: one request in flight, newer changes queue as pending.
+  // Failures keep pending + dirty and retry with backoff; 409 merges and retries.
+  const runPushLoop = useCallback((): Promise<void> => {
+    if (pushLoopRef.current) return pushLoopRef.current;
+    const loop = (async () => {
+      let conflicts = 0;
+      while (userRef.current && pendingPushDataRef.current) {
+        const pushData = pendingPushDataRef.current;
+        pendingPushDataRef.current = null;
+        isPushingRef.current = true;
+        setSyncStatus("syncing");
+        try {
+          const res = await fetch("/api/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...pushData, clientVersion: localVersionRef.current }),
           });
-        } else {
+          if (res.ok) {
+            const data = await res.json();
+            localVersionRef.current = data.version;
+            baseDataRef.current = pushData;
+            baseUserIdRef.current = userRef.current.id;
+            retryAttemptRef.current = 0;
+            conflicts = 0;
+            if (!pendingPushDataRef.current) dirtyRef.current = false;
+            persistSyncMeta();
+            setSyncStatus("synced");
+            setLastSyncedAt(data.updated_at);
+            broadcastChannelRef.current?.postMessage({
+              type: "SYNC_STATE_BROADCAST",
+              payload: { ...pushData, version: data.version, updatedAt: data.updated_at },
+            });
+          } else if (res.status === 409 && conflicts < 5) {
+            conflicts += 1;
+            const cloud = await res.json();
+            const cloudData: SyncData = {
+              folders: Array.isArray(cloud.folders) ? cloud.folders : [],
+              bookmarks: Array.isArray(cloud.bookmarks) ? cloud.bookmarks : [],
+              settings: cloud.settings || pushData.settings,
+            };
+            const base =
+              baseDataRef.current && baseUserIdRef.current === userRef.current.id
+                ? baseDataRef.current
+                : { folders: [], bookmarks: [], settings: {} as Settings };
+            const local = pendingPushDataRef.current ?? pushData;
+            const merged = mergeSyncData(base, local, cloudData);
+            applyData(merged, cloudData, cloud.version ?? 0, true);
+            pendingPushDataRef.current = merged;
+          } else {
+            throw new Error(`sync push failed: ${res.status}`);
+          }
+        } catch {
+          // Keep the newest snapshot for retry; never drop unsynced changes.
+          if (!pendingPushDataRef.current) pendingPushDataRef.current = pushData;
+          dirtyRef.current = true;
+          persistSyncMeta();
           setSyncStatus("offline");
+          const delay = Math.min(30000, 1000 * 2 ** retryAttemptRef.current);
+          retryAttemptRef.current += 1;
+          if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = setTimeout(() => void runPushLoopRef.current?.(), delay);
+          break;
+        } finally {
+          isPushingRef.current = false;
         }
-      } catch {
-        setSyncStatus("offline");
-      } finally {
-        isPushingRef.current = false;
       }
+    })();
+    pushLoopRef.current = loop;
+    void loop.finally(() => {
+      if (pushLoopRef.current === loop) pushLoopRef.current = null;
+    });
+    return loop;
+  }, [applyData, persistSyncMeta]);
+
+  useEffect(() => {
+    runPushLoopRef.current = runPushLoop;
+  }, [runPushLoop]);
+
+  const queuePush = useCallback(
+    (data: SyncData) => {
+      pendingPushDataRef.current = data;
+      dirtyRef.current = true;
+      persistSyncMeta();
+      return runPushLoop();
     },
-    [user]
+    [persistSyncMeta, runPushLoop]
   );
 
-  // 2. Full Pull latest cloud data
+  // Reconcile cloud snapshot with local data without losing unsynced changes.
+  const reconcileCloud = useCallback(
+    (cloud: { folders?: Folder[]; bookmarks?: Bookmark[]; settings?: Settings; version?: number; updated_at?: number }) => {
+      const cloudData: SyncData = {
+        folders: Array.isArray(cloud.folders) ? cloud.folders : [],
+        bookmarks: Array.isArray(cloud.bookmarks) ? cloud.bookmarks : [],
+        settings: cloud.settings || currentDataRef.current.settings,
+      };
+      const version = cloud.version ?? 0;
+      const local = readLocalData();
+      if (version === 0) {
+        localVersionRef.current = 0;
+        baseDataRef.current = null;
+        void queuePush(local);
+        return;
+      }
+      if (!dirtyRef.current) {
+        applyData(cloudData, cloudData, version, false);
+      } else {
+        const base =
+          baseDataRef.current && baseUserIdRef.current === userRef.current?.id
+            ? baseDataRef.current
+            : { folders: [], bookmarks: [], settings: {} as Settings };
+        const merged = mergeSyncData(base, local, cloudData);
+        applyData(merged, cloudData, version, true);
+        void queuePush(merged);
+      }
+      setLastSyncedAt(cloud.updated_at || Date.now());
+      setSyncStatus("synced");
+    },
+    [applyData, queuePush, readLocalData]
+  );
+
   const pullFromCloud = useCallback(async () => {
-    if (!user || isPullingRef.current || isPushingRef.current) return;
+    if (!userRef.current) return;
+    if (dirtyRef.current || pendingPushDataRef.current || isPushingRef.current) {
+      void queuePush(currentDataRef.current);
+      return;
+    }
     try {
       const res = await fetch("/api/sync");
       if (res.ok) {
         const cloudData = await res.json();
         if (typeof cloudData.version === "number" && cloudData.version > localVersionRef.current) {
-          isPullingRef.current = true;
-          setSyncStatus("syncing");
-
-          if (Array.isArray(cloudData.folders)) {
-            setFolders(cloudData.folders);
-            try {
-              localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(cloudData.folders));
-            } catch {}
-          }
-
-          if (Array.isArray(cloudData.bookmarks)) {
-            setBookmarks(cloudData.bookmarks);
-            try {
-              localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(cloudData.bookmarks));
-            } catch {}
-          }
-
-          if (cloudData.settings && Object.keys(cloudData.settings).length > 0) {
-            setSettings((prev) => {
-              const merged = { ...prev, ...cloudData.settings };
-              try {
-                localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(merged));
-              } catch {}
-              return merged;
-            });
-          }
-
-          localVersionRef.current = cloudData.version;
-          setLastSyncedAt(cloudData.updated_at);
-          setSyncStatus("synced");
-
-          setTimeout(() => {
-            isPullingRef.current = false;
-          }, 200);
+          reconcileCloud(cloudData);
         }
       }
     } catch {
       // Ignore background pull errors
     }
-  }, [user]);
+  }, [queuePush, reconcileCloud]);
 
-  // 3. Lightweight heartbeat version check
   const checkCloudVersionAndSync = useCallback(async () => {
-    if (!user || !isInitialSyncDoneRef.current || isPullingRef.current || isPushingRef.current) return;
+    if (!userRef.current || !isInitialSyncDoneRef.current) return;
+    if (dirtyRef.current || pendingPushDataRef.current) {
+      void runPushLoop();
+      return;
+    }
+    if (isPullingRef.current || isPushingRef.current) return;
     try {
       const res = await fetch("/api/sync?version_only=1");
       if (res.ok) {
@@ -319,9 +433,9 @@ export function useBookmarkStore() {
     } catch {
       // Ignore background heartbeat error
     }
-  }, [user, pullFromCloud]);
+  }, [pullFromCloud, runPushLoop]);
 
-  // 4. Initial check login status and cloud sync
+  // Initial check login status and cloud sync
   useEffect(() => {
     let cancelled = false;
 
@@ -331,6 +445,7 @@ export function useBookmarkStore() {
         if (!meRes.ok) {
           if (!cancelled) {
             setUser(null);
+            userRef.current = null;
             setSyncStatus("unauthenticated");
             try {
               const guestRes = await fetch("/api/sync");
@@ -356,163 +471,96 @@ export function useBookmarkStore() {
 
         if (meData.user) {
           setUser(meData.user);
+          userRef.current = meData.user;
           setSyncStatus("syncing");
-
-          // Pull cloud data
           const syncRes = await fetch("/api/sync");
           if (cancelled) return;
-
           if (syncRes.ok) {
-            const cloudData = await syncRes.json();
-            if (cloudData && typeof cloudData.version === "number" && cloudData.version > 0) {
-              isPullingRef.current = true;
-              if (Array.isArray(cloudData.folders)) {
-                setFolders(cloudData.folders);
-                try {
-                  localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(cloudData.folders));
-                } catch {}
-              }
-              if (Array.isArray(cloudData.bookmarks)) {
-                setBookmarks(cloudData.bookmarks);
-                try {
-                  localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(cloudData.bookmarks));
-                } catch {}
-              }
-              if (cloudData.settings && Object.keys(cloudData.settings).length > 0) {
-                setSettings((prev) => {
-                  const merged = { ...prev, ...cloudData.settings };
-                  try {
-                    localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(merged));
-                  } catch {}
-                  return merged;
-                });
-              }
-              localVersionRef.current = cloudData.version;
-              setLastSyncedAt(cloudData.updated_at || Date.now());
-              setSyncStatus("synced");
-              setTimeout(() => {
-                isPullingRef.current = false;
-              }, 200);
-            } else {
-              // Brand new user: push existing local cache to initialize cloud database
-              setSyncStatus("synced");
-              let localF = folders;
-              let localB = bookmarks;
-              let localS = settings;
-              try {
-                const sf = localStorage.getItem(STORAGE_KEY_FOLDERS);
-                if (sf) localF = JSON.parse(sf);
-                const sb = localStorage.getItem(STORAGE_KEY_BOOKMARKS);
-                if (sb) localB = JSON.parse(sb);
-                const ss = localStorage.getItem(STORAGE_KEY_SETTINGS);
-                if (ss) localS = JSON.parse(ss);
-              } catch {}
-              executePush({ folders: localF, bookmarks: localB, settings: localS });
-            }
+            reconcileCloud(await syncRes.json());
           } else {
+            // Keep local data and dirty flag; heartbeat/retry will push later.
             setSyncStatus("offline");
+            if (dirtyRef.current) void queuePush(readLocalData());
           }
           isInitialSyncDoneRef.current = true;
         } else {
           setUser(null);
+          userRef.current = null;
           setSyncStatus("unauthenticated");
           isInitialSyncDoneRef.current = true;
         }
       } catch {
         if (!cancelled) {
-          setSyncStatus("unauthenticated");
+          setSyncStatus(userRef.current ? "offline" : "unauthenticated");
           isInitialSyncDoneRef.current = true;
         }
       }
     }
 
     initAuthAndSync();
-
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 5. Auto-sync on local user changes (250ms debounced)
+  // Auto-sync on local user changes (250ms debounced, serialized by queuePush)
   useEffect(() => {
-    if (!isLoaded || !user || !isInitialSyncDoneRef.current || isPullingRef.current) return;
+    if (!isLoaded || !user || !isInitialSyncDoneRef.current) return;
+    const data: SyncData = { folders, bookmarks, settings };
+    if (!dirtyRef.current && JSON.stringify(data) === JSON.stringify(baseDataRef.current)) return;
+    if (isPullingRef.current && !dirtyRef.current) return;
 
-    pendingPushDataRef.current = { folders, bookmarks, settings };
+    pendingPushDataRef.current = data;
+    dirtyRef.current = true;
+    persistSyncMeta();
 
-    if (syncDebounceTimer.current) {
-      clearTimeout(syncDebounceTimer.current);
-    }
-
-    syncDebounceTimer.current = setTimeout(() => {
-      if (pendingPushDataRef.current) {
-        const dataToPush = pendingPushDataRef.current;
-        pendingPushDataRef.current = null;
-        executePush(dataToPush);
-      }
-    }, 250);
-
+    if (syncDebounceTimer.current) clearTimeout(syncDebounceTimer.current);
+    syncDebounceTimer.current = setTimeout(() => void runPushLoop(), 250);
     return () => {
-      if (syncDebounceTimer.current) {
-        clearTimeout(syncDebounceTimer.current);
-      }
+      if (syncDebounceTimer.current) clearTimeout(syncDebounceTimer.current);
     };
-  }, [folders, bookmarks, settings, isLoaded, user, executePush]);
+  }, [folders, bookmarks, settings, isLoaded, user, persistSyncMeta, runPushLoop]);
 
-  // 6. Guarantee uncommitted changes are pushed before page closes or tab is hidden
+  // Best-effort flush before page closes; dirty flag stays until server confirms.
   useEffect(() => {
     const flushPendingSync = () => {
-      if (pendingPushDataRef.current && user && isInitialSyncDoneRef.current) {
-        const dataToPush = pendingPushDataRef.current;
-        pendingPushDataRef.current = null;
-        try {
-          fetch("/api/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              folders: dataToPush.folders,
-              bookmarks: dataToPush.bookmarks,
-              settings: dataToPush.settings,
-              clientVersion: localVersionRef.current,
-            }),
-            keepalive: true,
-          });
-        } catch {}
-      }
+      if (!userRef.current || !isInitialSyncDoneRef.current || !dirtyRef.current) return;
+      try {
+        fetch("/api/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(pendingPushDataRef.current ?? currentDataRef.current),
+            clientVersion: localVersionRef.current,
+          }),
+          keepalive: true,
+        });
+      } catch {}
     };
 
     window.addEventListener("beforeunload", flushPendingSync);
     window.addEventListener("pagehide", flushPendingSync);
-
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        flushPendingSync();
-      }
+      if (document.visibilityState === "hidden") flushPendingSync();
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
-
     return () => {
       window.removeEventListener("beforeunload", flushPendingSync);
       window.removeEventListener("pagehide", flushPendingSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [user]);
+  }, []);
 
-  // 7. Background heartbeat & active window detection for multi-device sync
+  // Background heartbeat & active window detection for multi-device sync
   useEffect(() => {
     if (!user) return;
-
     const handleActive = () => {
-      if (document.visibilityState === "visible") {
-        checkCloudVersionAndSync();
-      }
+      if (document.visibilityState === "visible") checkCloudVersionAndSync();
     };
-
     window.addEventListener("focus", handleActive);
     document.addEventListener("visibilitychange", handleActive);
-
-    // 4s lightweight heartbeat
     const interval = setInterval(checkCloudVersionAndSync, 4000);
-
     return () => {
       window.removeEventListener("focus", handleActive);
       document.removeEventListener("visibilitychange", handleActive);
@@ -520,76 +568,37 @@ export function useBookmarkStore() {
     };
   }, [user, checkCloudVersionAndSync]);
 
-  // 8. Manual sync handler
   const syncNow = useCallback(async () => {
-    if (!user) {
+    if (!userRef.current) {
       setAuthModalOpen(true);
       return;
     }
     setSyncStatus("syncing");
-    if (pendingPushDataRef.current) {
-      const dataToPush = pendingPushDataRef.current;
-      pendingPushDataRef.current = null;
-      await executePush(dataToPush);
-    } else {
-      await executePush({ folders, bookmarks, settings });
-    }
+    await queuePush(currentDataRef.current);
     await pullFromCloud();
-  }, [user, folders, bookmarks, settings, executePush, pullFromCloud]);
+  }, [pullFromCloud, queuePush]);
 
-  // 9. Auth handlers
   const handleLoginSuccess = useCallback(
     async (loggedInUser: AuthUser) => {
       setUser(loggedInUser);
+      userRef.current = loggedInUser;
       setSyncStatus("syncing");
       isInitialSyncDoneRef.current = false;
-      isPullingRef.current = true;
-
       try {
         const res = await fetch("/api/sync");
         if (res.ok) {
-          const cloudData = await res.json();
-          if (cloudData && typeof cloudData.version === "number" && cloudData.version > 0) {
-            if (Array.isArray(cloudData.folders)) {
-              setFolders(cloudData.folders);
-              try {
-                localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(cloudData.folders));
-              } catch {}
-            }
-            if (Array.isArray(cloudData.bookmarks)) {
-              setBookmarks(cloudData.bookmarks);
-              try {
-                localStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(cloudData.bookmarks));
-              } catch {}
-            }
-            if (cloudData.settings && Object.keys(cloudData.settings).length > 0) {
-              setSettings((prev) => {
-                const merged = { ...prev, ...cloudData.settings };
-                try {
-                  localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(merged));
-                } catch {}
-                return merged;
-              });
-            }
-            localVersionRef.current = cloudData.version;
-            setLastSyncedAt(cloudData.updated_at || Date.now());
-            setSyncStatus("synced");
-          } else {
-            // Brand new account on cloud: initialize with local data
-            setSyncStatus("synced");
-            executePush({ folders, bookmarks, settings });
-          }
+          reconcileCloud(await res.json());
+        } else {
+          setSyncStatus("offline");
+          void queuePush(readLocalData());
         }
       } catch {
         setSyncStatus("offline");
       } finally {
         isInitialSyncDoneRef.current = true;
-        setTimeout(() => {
-          isPullingRef.current = false;
-        }, 200);
       }
     },
-    [folders, bookmarks, settings, executePush]
+    [queuePush, readLocalData, reconcileCloud]
   );
 
   const logout = useCallback(async () => {
@@ -597,9 +606,11 @@ export function useBookmarkStore() {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {}
     setUser(null);
+    userRef.current = null;
     setSyncStatus("unauthenticated");
-    localVersionRef.current = 0;
     isInitialSyncDoneRef.current = false;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    // Keep version/base/dirty so unsynced changes survive a re-login.
   }, []);
 
   // Bookmark actions
@@ -665,10 +676,36 @@ export function useBookmarkStore() {
   }, []);
 
   const recordVisit = useCallback((id: string) => {
+    const now = Date.now();
     setBookmarks((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, clickCount: (b.clickCount || 0) + 1 } : b))
+      prev.map((b) =>
+        b.id === id
+          ? { ...b, clickCount: (b.clickCount || 0) + 1, lastClickedAt: now, updatedAt: now }
+          : b
+      )
     );
   }, []);
+
+  // Dead-link check results: only definitive ok/dead verdicts are stored;
+  // "unknown" just refreshes the checked time, keeping any prior verdict.
+  const applyLinkCheck = useCallback(
+    (results: { id: string; verdict: "ok" | "dead" | "unknown" }[], checkedAt: number) => {
+      const byId = new Map(results.map((r) => [r.id, r.verdict]));
+      setBookmarks((prev) =>
+        prev.map((b) => {
+          const verdict = byId.get(b.id);
+          if (!verdict) return b;
+          return {
+            ...b,
+            linkStatus: verdict === "unknown" ? b.linkStatus : verdict,
+            linkCheckedAt: checkedAt,
+            updatedAt: checkedAt,
+          };
+        })
+      );
+    },
+    []
+  );
 
   const reorderBookmarks = useCallback((sourceId: string, targetId: string) => {
     setBookmarks((prev) => {
@@ -778,7 +815,7 @@ export function useBookmarkStore() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `vxnav-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `navlab-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }, [folders, bookmarks, settings]);
@@ -1019,6 +1056,7 @@ export function useBookmarkStore() {
     deleteBookmark,
     togglePin,
     recordVisit,
+    applyLinkCheck,
     reorderBookmarks,
     moveBookmarkToFolder,
     batchDeleteBookmarks,

@@ -135,32 +135,80 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { folders, bookmarks, settings, clientVersion } = body;
 
+    if (!Number.isInteger(clientVersion) || clientVersion < 0) {
+      return NextResponse.json({ error: "clientVersion 无效" }, { status: 400 });
+    }
+
     const foldersJson = JSON.stringify(Array.isArray(folders) ? folders : []);
     const bookmarksJson = JSON.stringify(Array.isArray(bookmarks) ? bookmarks : []);
     const settingsJson = JSON.stringify(settings || {});
     const now = Date.now();
 
-    // Check existing version
-    const existing = db
-      .prepare(`SELECT version, updated_at FROM user_data WHERE user_id = ?`)
-      .get(user.id) as { version: number; updated_at: number } | undefined;
+    type Row = {
+      folders: string;
+      bookmarks: string;
+      settings: string;
+      version: number;
+      updated_at: number;
+    };
 
-    const newVersion = (existing ? existing.version : 0) + 1;
+    // Optimistic lock: only write when the client based its snapshot on the
+    // current server version. A stale snapshot gets 409 + current data so the
+    // client can merge instead of silently overwriting newer bookmarks.
+    const result = db.transaction((): { ok: true; version: number } | { ok: false; row?: Row } => {
+      const existing = db
+        .prepare(
+          `SELECT folders, bookmarks, settings, version, updated_at FROM user_data WHERE user_id = ?`
+        )
+        .get(user.id) as Row | undefined;
 
-    db.prepare(
-      `INSERT INTO user_data (user_id, folders, bookmarks, settings, version, updated_at) 
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id) DO UPDATE SET 
-         folders = excluded.folders,
-         bookmarks = excluded.bookmarks,
-         settings = excluded.settings,
-         version = excluded.version,
-         updated_at = excluded.updated_at`
-    ).run(user.id, foldersJson, bookmarksJson, settingsJson, newVersion, now);
+      if (!existing) {
+        if (clientVersion !== 0) return { ok: false };
+        db.prepare(
+          `INSERT INTO user_data (user_id, folders, bookmarks, settings, version, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?)`
+        ).run(user.id, foldersJson, bookmarksJson, settingsJson, now);
+        return { ok: true, version: 1 };
+      }
+
+      if (clientVersion !== existing.version) return { ok: false, row: existing };
+
+      const info = db
+        .prepare(
+          `UPDATE user_data
+           SET folders = ?, bookmarks = ?, settings = ?, version = version + 1, updated_at = ?
+           WHERE user_id = ? AND version = ?`
+        )
+        .run(foldersJson, bookmarksJson, settingsJson, now, user.id, clientVersion);
+      if (info.changes !== 1) {
+        const row = db
+          .prepare(
+            `SELECT folders, bookmarks, settings, version, updated_at FROM user_data WHERE user_id = ?`
+          )
+          .get(user.id) as Row | undefined;
+        return { ok: false, row };
+      }
+      return { ok: true, version: clientVersion + 1 };
+    })();
+
+    if (!result.ok) {
+      const row = result.row;
+      return NextResponse.json(
+        {
+          error: "版本冲突，请合并后重试",
+          folders: row ? JSON.parse(row.folders || "[]") : [],
+          bookmarks: row ? JSON.parse(row.bookmarks || "[]") : [],
+          settings: row ? JSON.parse(row.settings || "{}") : {},
+          version: row?.version ?? 0,
+          updated_at: row?.updated_at ?? 0,
+        },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
-      version: newVersion,
+      version: result.version,
       updated_at: now,
     });
   } catch (error) {

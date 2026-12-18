@@ -196,7 +196,7 @@ export function BookmarkCard({
             : isBatchMode
             ? "border-white/60 dark:border-white/10 bg-[var(--glass-card-bg)] hover:border-violet-400/50 cursor-pointer"
             : "border-white/60 dark:border-white/10 bg-[var(--glass-card-bg)] hover:border-violet-400/50 hover:shadow-[0_12px_30px_-5px_rgba(139,92,246,0.18),0_4px_20px_rgba(0,0,0,0.06)] cursor-grab active:cursor-grabbing"
-        } p-3.5 sm:p-4.5 backdrop-blur-xl transform-gpu`}
+        } p-3.5 sm:p-4.5 backdrop-blur-xl transform-gpu ${bookmark.linkStatus === "dead" ? "opacity-60 saturate-50" : ""}`}
       >
         {/* Batch Selection Checkbox Indicator */}
         {isBatchMode && (
@@ -250,6 +250,14 @@ export function BookmarkCard({
                 >
                   {cleanTitle}
                 </h4>
+                {bookmark.linkStatus === "dead" && (
+                  <span
+                    title="死链检测判定失效（404/410）"
+                    className="shrink-0 rounded-full bg-red-500/15 px-1.5 py-px text-[10px] font-semibold text-red-600 dark:text-red-400 border border-red-500/30"
+                  >
+                    失效
+                  </span>
+                )}
               </div>
 
               <p

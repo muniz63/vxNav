@@ -22,6 +22,10 @@ import {
   FileCode,
   ChevronDown,
   Sliders,
+  Link2Off,
+  Flame,
+  Check,
+  Loader2,
 } from "lucide-react";
 import { AuthUser, SyncStatus } from "@/hooks/useBookmarkStore";
 import {
@@ -54,6 +58,8 @@ interface HeaderProps {
     error?: string;
   };
   onResetDefaults: () => void;
+  onCheckLinks?: () => void;
+  checkingLinks?: boolean;
   user?: AuthUser | null;
   syncStatus?: SyncStatus;
   lastSyncedAt?: number | null;
@@ -153,6 +159,8 @@ export function Header({
   onImportData,
   onImportBrowserHtml,
   onResetDefaults,
+  onCheckLinks,
+  checkingLinks,
   user,
   syncStatus,
   lastSyncedAt,
@@ -233,13 +241,13 @@ export function Header({
         {/* Brand Logo */}
         <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
           <div className="relative flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_0_20px_rgba(139,92,246,0.4)] border border-white/20 dark:border-white/15">
-            <img src="/icon.svg" alt="vxNav" className="h-full w-full object-cover transition-transform hover:scale-105" />
+            <img src="/icon.svg" alt="NavLab" className="h-full w-full object-cover transition-transform hover:scale-105" />
             <div className="absolute inset-0 rounded-2xl bg-violet-400/20 blur-md -z-10" />
           </div>
           <div>
             <div className="flex items-center gap-1.5 sm:gap-2">
               <span className="text-base sm:text-xl font-bold tracking-tight text-[var(--foreground)] text-shadow-contrast">
-                vx<span className="text-violet-500 dark:text-violet-400">Nav</span>
+                Nav<span className="text-violet-500 dark:text-violet-400">Lab</span>
               </span>
             </div>
             <p className="hidden text-xs text-zinc-600 dark:text-zinc-300 font-medium sm:block text-shadow-contrast">
@@ -356,6 +364,27 @@ export function Header({
                 <BookmarkPlus className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
                 <span className="text-zinc-800 dark:text-zinc-100 font-medium">书签栏快捷收藏</span>
               </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() => onUpdateSettings({ showFrequent: settings.showFrequent === false })}
+              >
+                <Flame className="mr-2 h-4 w-4 text-orange-500 dark:text-orange-400" />
+                <span className="flex-1 text-zinc-800 dark:text-zinc-100 font-medium">智能常用分区</span>
+                {settings.showFrequent !== false && <Check className="h-4 w-4 text-violet-500" />}
+              </DropdownMenuItem>
+
+              {onCheckLinks && (
+                <DropdownMenuItem onClick={onCheckLinks} disabled={checkingLinks}>
+                  {checkingLinks ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-red-500" />
+                  ) : (
+                    <Link2Off className="mr-2 h-4 w-4 text-red-500 dark:text-red-400" />
+                  )}
+                  <span className="text-zinc-800 dark:text-zinc-100 font-medium">
+                    {checkingLinks ? "正在检测死链…" : "检测死链"}
+                  </span>
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuSeparator />
 

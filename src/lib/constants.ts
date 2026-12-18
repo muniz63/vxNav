@@ -54,4 +54,5 @@ export const DEFAULT_SETTINGS: Settings = {
   cardOpacity: 0.45,
   modalOpacity: 0.85,
   customWallpapers: [],
+  showFrequent: true,
 };

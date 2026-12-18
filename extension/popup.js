@@ -17,8 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const title = titleInput.value;
     if (!url) return;
 
-    // Default to localhost:3000, or user-configured address
-    const navOrigin = "http://localhost:3000";
+    const navOrigin = "https://nav.nelab.top";
     const target = `${navOrigin}/?quick_add=1&url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}`;
 
     chrome.tabs.create({ url: target });

@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { db, hashPassword, generateSessionToken } from "@/lib/db";
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE } from "@/lib/auth";
 import { stripEmojis } from "@/lib/utils";
+import { checkRateLimit, recordRateLimitHit, clientIp } from "@/lib/rateLimit";
+
+const REGISTER_LIMIT = 5; // attempts per IP
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,6 +13,16 @@ export async function POST(req: NextRequest) {
     const username = (body.username || "").trim();
     const password = body.password || "";
     const initialData = body.initialData; // optional local bookmarks to migrate
+
+    const limitKey = `register:${clientIp(req)}`;
+    const limit = checkRateLimit(limitKey, REGISTER_LIMIT, REGISTER_WINDOW_MS);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: "注册尝试过于频繁，请稍后再试" },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
+      );
+    }
+    recordRateLimitHit(limitKey, REGISTER_WINDOW_MS);
 
     if (!username || username.length < 2 || username.length > 30) {
       return NextResponse.json(

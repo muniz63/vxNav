@@ -13,10 +13,12 @@ import BackgroundModal from "@/components/BackgroundModal";
 import TransparencyPanel from "@/components/TransparencyPanel";
 import BookmarkletModal from "@/components/BookmarkletModal";
 import AuthModal from "@/components/AuthModal";
+import CommandPalette from "@/components/CommandPalette";
 import BatchActionBar from "@/components/BatchActionBar";
 import ClickSpark from "@/components/ui/click-spark";
 import { motion, AnimatePresence } from "motion/react";
-import { Plus, Pin, FolderSearch, BookmarkPlus, Loader2, ChevronRight } from "lucide-react";
+import { Plus, Pin, FolderSearch, BookmarkPlus, Loader2, ChevronRight, X, Flame, Trash2 } from "lucide-react";
+import { frequentBookmarks } from "@/lib/frequent";
 
 function NavigationContent() {
   const {
@@ -33,6 +35,7 @@ function NavigationContent() {
     deleteBookmark,
     togglePin,
     recordVisit,
+    applyLinkCheck,
     reorderBookmarks,
     moveBookmarkToFolder,
     batchDeleteBookmarks,
@@ -71,6 +74,16 @@ function NavigationContent() {
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [transparencyPanelOpen, setTransparencyPanelOpen] = useState(false);
   const [bookmarkletModalOpen, setBookmarkletModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Guest banner: dismissible, but reappears when auth state changes.
+  const [authEpoch, setAuthEpoch] = useState(0);
+  const [dismissedEpoch, setDismissedEpoch] = useState(-1);
+  const [prevUserId, setPrevUserId] = useState<string | null>(null);
+  if ((user?.id ?? null) !== prevUserId) {
+    setPrevUserId(user?.id ?? null);
+    setAuthEpoch((e) => e + 1);
+  }
+  const guestBannerDismissed = dismissedEpoch === authEpoch;
 
   // Drag and Drop state
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -195,7 +208,12 @@ function NavigationContent() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setAddModalOpen(true);
+        if (e.shiftKey) {
+          setEditingBookmark(null);
+          setAddModalOpen(true);
+        } else {
+          setPaletteOpen((prev) => !prev);
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -269,6 +287,59 @@ function NavigationContent() {
   const pinnedBookmarks = useMemo(() => {
     return sortBookmarks(bookmarks.filter((b) => b.pinned));
   }, [bookmarks, sortBookmarks]);
+
+  // Smart 常用: auto-ranked by clicks + recency, pinned excluded (no dupes).
+  const frequent = useMemo(
+    () => (settings.showFrequent === false ? [] : frequentBookmarks(bookmarks)),
+    [bookmarks, settings.showFrequent]
+  );
+  const deadBookmarks = useMemo(
+    () => bookmarks.filter((b) => b.linkStatus === "dead"),
+    [bookmarks]
+  );
+
+  // Manual dead-link check: batched server probes, results stored on bookmarks.
+  const [checkingLinks, setCheckingLinks] = useState(false);
+  const [linkCheckNote, setLinkCheckNote] = useState<string | null>(null);
+  const handleCheckLinks = useCallback(async () => {
+    if (checkingLinks || bookmarks.length === 0) return;
+    setCheckingLinks(true);
+    setLinkCheckNote(null);
+    try {
+      let dead = 0;
+      let unknown = 0;
+      for (let i = 0; i < bookmarks.length; i += 50) {
+        const chunk = bookmarks.slice(i, i + 50);
+        const res = await fetch("/api/link-check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: chunk.map((b) => ({ id: b.id, url: b.url })) }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        applyLinkCheck(data.results, data.checkedAt);
+        dead += data.results.filter((r: { verdict: string }) => r.verdict === "dead").length;
+        unknown += data.results.filter((r: { verdict: string }) => r.verdict === "unknown").length;
+      }
+      setLinkCheckNote(
+        dead > 0
+          ? `检测完成：${dead} 个书签已失效（标灰显示）${unknown ? `，${unknown} 个暂时无法判定` : ""}。`
+          : `检测完成：未发现失效书签${unknown ? `，${unknown} 个暂时无法判定` : ""}。`
+      );
+    } catch {
+      setLinkCheckNote("死链检测失败，请稍后再试。");
+    } finally {
+      setCheckingLinks(false);
+    }
+  }, [bookmarks, checkingLinks, applyLinkCheck]);
+
+  const handleCleanDead = useCallback(() => {
+    if (deadBookmarks.length === 0) return;
+    if (confirm(`确定删除 ${deadBookmarks.length} 个失效书签吗？此操作不可撤销。`)) {
+      batchDeleteBookmarks(deadBookmarks.map((b) => b.id));
+      setLinkCheckNote(null);
+    }
+  }, [deadBookmarks, batchDeleteBookmarks]);
 
   // Filter bookmarks with sorting applied
   const filteredBookmarks = useMemo(() => {
@@ -361,6 +432,8 @@ function NavigationContent() {
         onImportData={importData}
         onImportBrowserHtml={importBrowserHtml}
         onResetDefaults={resetToDefaults}
+        onCheckLinks={handleCheckLinks}
+        checkingLinks={checkingLinks}
         user={user}
         syncStatus={syncStatus}
         lastSyncedAt={lastSyncedAt}
@@ -371,6 +444,61 @@ function NavigationContent() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full px-4 py-4 sm:px-8 max-w-[1920px] mx-auto">
+
+        {/* Guest mode notice */}
+        {isLoaded && !user && !guestBannerDismissed && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-zinc-800 backdrop-blur-xl dark:text-zinc-200"
+          >
+            <span className="flex-1">
+              当前为游客模式，收藏只保存在本机浏览器，登录后可多端同步。
+            </span>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="shrink-0 font-semibold text-violet-600 hover:underline dark:text-violet-400"
+            >
+              登录 / 注册
+            </button>
+            <button
+              type="button"
+              aria-label="关闭游客模式提示"
+              onClick={() => setDismissedEpoch(authEpoch)}
+              className="shrink-0 rounded-lg p-1 text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Dead-link check result */}
+        {linkCheckNote && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-zinc-800 backdrop-blur-xl dark:text-zinc-200"
+          >
+            <span className="flex-1">{linkCheckNote}</span>
+            {deadBookmarks.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCleanDead}
+                className="flex shrink-0 items-center gap-1 font-semibold text-red-600 hover:underline dark:text-red-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                清理失效项
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="关闭检测结果"
+              onClick={() => setLinkCheckNote(null)}
+              className="shrink-0 rounded-lg p-1 text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Category Navigation Bar */}
         <div className="mb-5">
@@ -456,6 +584,39 @@ function NavigationContent() {
               transition={{ duration: 0.3 }}
               className="space-y-9"
             >
+              {/* Smart Frequent Section (auto, pinned excluded) */}
+              {frequent.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
+                      <Flame className="h-4 w-4 text-orange-500" />
+                      <span>常用</span>
+                    </h3>
+                    <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
+                      {frequent.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+                    {frequent.map((bm) => (
+                      <BookmarkCard
+                        key={bm.id}
+                        bookmark={bm}
+                        folder={folders.find((f) => f.id === bm.folderId)}
+                        onVisit={recordVisit}
+                        onEdit={handleEditBookmark}
+                        onDelete={deleteBookmark}
+                        onTogglePin={togglePin}
+                        isGuest={!user}
+                        draggable={false}
+                        isBatchMode={isBatchMode}
+                        isSelected={selectedIds.includes(bm.id)}
+                        onToggleSelect={handleToggleSelect}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {/* Pinned Section */}
               {pinnedBookmarks.length > 0 && (
                 <section className="space-y-3">
@@ -467,7 +628,7 @@ function NavigationContent() {
                     >
                       <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
                         <span className="text-base select-none">⭐</span>
-                        <span>常用推荐</span>
+                        <span>置顶</span>
                       </h3>
                       <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
                         {pinnedBookmarks.length}
@@ -858,6 +1019,18 @@ function NavigationContent() {
       <BookmarkletModal
         open={bookmarkletModalOpen}
         onOpenChange={setBookmarkletModalOpen}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        bookmarks={bookmarks}
+        folders={folders}
+        onOpenBookmark={(bm) => {
+          recordVisit(bm.id);
+          window.open(bm.url, "_blank", "noopener,noreferrer");
+        }}
+        onAddBookmark={handleCreateBookmark}
       />
 
       <AuthModal

@@ -13,6 +13,9 @@ export interface Bookmark {
   description?: string;
   pinned?: boolean;
   clickCount?: number;
+  lastClickedAt?: number;
+  linkStatus?: "ok" | "dead";
+  linkCheckedAt?: number;
   createdAt: number;
   updatedAt?: number;
 }
@@ -31,6 +34,7 @@ export interface Settings {
   cardOpacity: number; // 0 to 1
   modalOpacity: number; // 0 to 1
   customWallpapers?: string[]; // Saved custom uploaded wallpapers
+  showFrequent?: boolean; // Smart 常用 section (default on)
 }
 
 export interface MetadataResponse {
