@@ -24,6 +24,7 @@ import {
   Sliders,
   Link2Off,
   Flame,
+  LayoutGrid,
   Check,
   Loader2,
 } from "lucide-react";
@@ -240,19 +241,15 @@ export function Header({
       <div className="flex w-full items-center justify-between gap-2.5 sm:gap-6 px-3 sm:px-6 md:px-10 py-2.5 sm:py-4">
         {/* Brand Logo */}
         <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
-          <div className="relative flex h-9 w-9 sm:h-11 sm:w-11 items-center justify-center rounded-xl sm:rounded-2xl overflow-hidden shadow-[0_0_20px_rgba(139,92,246,0.4)] border border-white/20 dark:border-white/15">
+          <div className="relative flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-xl sm:rounded-2xl overflow-hidden shadow-sm shadow-violet-900/20">
             <img src="/icon.svg" alt="NavLab" className="h-full w-full object-cover transition-transform hover:scale-105" />
-            <div className="absolute inset-0 rounded-2xl bg-violet-400/20 blur-md -z-10" />
           </div>
           <div>
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-base sm:text-xl font-bold tracking-tight text-[var(--foreground)] text-shadow-contrast">
+              <span className="hidden min-[440px]:inline text-lg sm:text-[22px] font-bold leading-none tracking-tight text-[var(--foreground)] text-shadow-contrast">
                 Nav<span className="text-violet-500 dark:text-violet-400">Lab</span>
               </span>
             </div>
-            <p className="hidden text-xs text-zinc-600 dark:text-zinc-300 font-medium sm:block text-shadow-contrast">
-              记录每一次启航
-            </p>
           </div>
         </div>
 
@@ -260,17 +257,17 @@ export function Header({
         <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3.5 min-w-0">
           {/* Global Search Bar - Refined Pill matching reference screenshot */}
           <div className="w-full max-w-xl min-w-0">
-            <div className="relative flex items-center rounded-full border border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-2xl shadow-[0_4px_20px_rgba(0,0,0,0.04)] transition-all focus-within:border-violet-500/60 focus-within:shadow-[0_4px_24px_rgba(139,92,246,0.15)] h-10 sm:h-11">
+            <div className="relative flex items-center rounded-full border border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-md shadow-sm transition-colors focus-within:border-violet-500/60 h-11">
               {/* Search Engine Switcher */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="flex items-center gap-1 sm:gap-1.5 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2 py-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer select-none text-zinc-800 dark:text-zinc-100"
+                    className="flex min-h-10 items-center gap-1 sm:gap-1.5 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer select-none text-zinc-800 dark:text-zinc-100"
                     title="切换搜索引擎"
                   >
                     {currentEngine.icon}
-                    <span className="font-bold text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 hidden min-[400px]:inline">
+                    <span className="font-semibold text-[13px] text-zinc-900 dark:text-zinc-100 hidden min-[400px]:inline">
                       {currentEngine.name}
                     </span>
                   </button>
@@ -297,7 +294,7 @@ export function Header({
                 onChange={(e) => onSearchChange(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="搜索内容或书签..."
-                className="flex-1 bg-transparent py-1.5 px-2 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-400 outline-none font-medium text-shadow-contrast min-w-0"
+                className="flex-1 bg-transparent py-1.5 px-2 text-[13px] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 outline-none font-medium text-shadow-contrast min-w-0"
               />
 
               {/* Magnifier Search Button */}
@@ -305,7 +302,7 @@ export function Header({
                 <button
                   type="button"
                   onClick={handleExecuteSearch}
-                  className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-zinc-100/90 hover:bg-violet-600 dark:bg-white/10 dark:hover:bg-violet-600 text-zinc-500 hover:text-white dark:text-zinc-400 dark:hover:text-white transition-all shadow-sm active:scale-95 cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100/90 hover:bg-violet-600 dark:bg-white/10 dark:hover:bg-violet-600 text-zinc-500 hover:text-white dark:text-zinc-400 dark:hover:text-white transition-all shadow-sm active:scale-95 cursor-pointer"
                   title="搜索"
                 >
                   <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -326,7 +323,7 @@ export function Header({
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] text-zinc-700 dark:text-zinc-200 hover:text-black dark:hover:text-white transition-all hover:scale-105 shadow-sm"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] text-zinc-700 dark:text-zinc-200 hover:text-black dark:hover:text-white transition-all shadow-sm"
             title={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
           >
             {theme === "dark" ? (
@@ -341,7 +338,7 @@ export function Header({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] text-zinc-700 dark:text-zinc-200 hover:text-black dark:hover:text-white transition-all hover:scale-105 shadow-sm"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] text-zinc-700 dark:text-zinc-200 hover:text-black dark:hover:text-white transition-all shadow-sm"
                 title="设置与数据"
               >
                 <SettingsIcon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
@@ -371,6 +368,20 @@ export function Header({
                 <Flame className="mr-2 h-4 w-4 text-orange-500 dark:text-orange-400" />
                 <span className="flex-1 text-zinc-800 dark:text-zinc-100 font-medium">智能常用分区</span>
                 {settings.showFrequent !== false && <Check className="h-4 w-4 text-violet-500" />}
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() =>
+                  onUpdateSettings({
+                    density: settings.density === "compact" ? "comfortable" : "compact",
+                  })
+                }
+              >
+                <LayoutGrid className="mr-2 h-4 w-4 text-zinc-500 dark:text-zinc-400" />
+                <span className="flex-1 text-zinc-800 dark:text-zinc-100 font-medium">
+                  紧凑密度
+                </span>
+                {settings.density === "compact" && <Check className="h-4 w-4 text-violet-500" />}
               </DropdownMenuItem>
 
               {onCheckLinks && (
@@ -434,13 +445,13 @@ export function Header({
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center gap-1.5 rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] pl-1.5 pr-2.5 py-1 text-xs sm:text-sm font-semibold text-zinc-800 dark:text-white hover:text-black dark:hover:text-zinc-200 hover:border-violet-500/40 transition-all shadow-sm cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-full border border-white/50 dark:border-white/10 bg-[var(--glass-nav-bg)] pl-1.5 pr-2.5 min-h-10 text-[13px] font-semibold text-zinc-800 dark:text-white hover:text-black dark:hover:text-zinc-200 hover:border-violet-500/40 transition-all shadow-sm cursor-pointer"
                   title={`已登录: ${user.username}`}
                 >
                   <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-violet-600 to-indigo-500 text-white font-bold text-xs uppercase shadow-sm">
                     {user.username.slice(0, 1)}
                   </div>
-                  <span className="max-w-[80px] truncate text-xs font-semibold sm:text-sm leading-none">
+                  <span className="max-w-[80px] truncate text-[13px] font-semibold leading-none">
                     {user.username}
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-400 shrink-0" />
@@ -451,7 +462,7 @@ export function Header({
                   <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                     {user.username}
                   </p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                     {lastSyncedAt
                       ? `已同步 (${new Date(lastSyncedAt).toLocaleTimeString()})`
                       : "多端自动同步已开启"}
@@ -473,11 +484,11 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAuthModal}
-              className="flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-600/10 px-3.5 py-2 text-xs sm:text-sm font-semibold text-violet-600 dark:text-violet-400 hover:bg-violet-600 hover:text-white transition-all shadow-sm"
+              className="flex min-h-10 items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-600/10 px-3.5 text-[13px] font-semibold text-violet-600 dark:text-violet-400 hover:bg-violet-600 hover:text-white transition-all shadow-sm"
               title="登录或注册账号以开启跨端实时同步"
             >
               <Cloud className="h-4 w-4" />
-              <span>登录</span>
+              <span className="hidden min-[420px]:inline">登录</span>
             </button>
           )}
 

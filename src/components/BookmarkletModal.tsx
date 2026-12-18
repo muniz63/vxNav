@@ -83,7 +83,7 @@ export function BookmarkletModal({ open, onOpenChange }: BookmarkletModalProps) 
               <span>收藏到 NavLab</span>
             </a>
 
-            <div className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <div className="mt-3 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
               <span>当前绑定地址:</span>
               <code className="rounded bg-black/10 dark:bg-white/10 px-1.5 py-0.5 font-mono text-zinc-700 dark:text-zinc-300">
                 {origin}

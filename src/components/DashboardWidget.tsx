@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense, lazy } from "react";
 import { Zap, MapPin, Navigation, RefreshCw } from "lucide-react";
-import {
-  WeatherModal,
-  WeatherData,
-  WeatherPreference,
-  renderWeatherIcon,
-} from "./WeatherModal";
+import type { WeatherData, WeatherPreference } from "./WeatherModal";
+import { renderWeatherIcon } from "./weatherIcon";
+
+// Weather/location modal loads on first open, not with the first screen.
+const WeatherModal = lazy(() =>
+  import("./WeatherModal").then((m) => ({ default: m.WeatherModal }))
+);
 
 const STORAGE_PREF_KEY = "nav_weather_preference";
 const STORAGE_CACHE_KEY = "nav_weather_cached_data";
@@ -123,7 +124,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
   return (
     <>
       {/* Weather & Clock Capsule Widget - Styled to match search bar size and design */}
-      <div className={`relative flex items-center justify-between rounded-full border border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-2xl shadow-[0_4px_20px_rgba(0,0,0,0.04)] px-3.5 sm:px-4 h-11 select-none transition-all hover:border-violet-400/40 shrink-0 ${className}`}>
+      <div className={`relative flex items-center justify-between rounded-full border border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-md shadow-sm px-3.5 sm:px-4 h-11 select-none transition-all hover:border-violet-400/40 shrink-0 ${className}`}>
         {/* Weather Info (Left side) - Clickable to open location settings modal */}
         <div
           onClick={() => setModalOpen(true)}
@@ -139,7 +140,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
 
           <div className="flex items-center gap-1.5 min-w-0">
             {/* Temperature */}
-            <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-900 dark:text-white font-mono leading-none">
+            <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-white font-mono leading-none">
               {weatherData ? `${weatherData.temp}°` : "--°"}
             </span>
 
@@ -156,7 +157,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
             </div>
 
             {/* Weather Text */}
-            <span className="text-[11px] text-zinc-400 dark:text-zinc-500 font-medium hidden sm:inline leading-none">
+            <span className="text-xs text-zinc-600 dark:text-zinc-300 font-medium hidden sm:inline leading-none">
               {weatherData?.weatherText || "晴"}
             </span>
           </div>
@@ -167,16 +168,18 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
 
         {/* Digital Clock & Date (Right side) */}
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-sm sm:text-base font-bold tracking-tight text-zinc-900 dark:text-white font-mono text-shadow-contrast leading-none">
+          <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-white font-mono text-shadow-contrast leading-none">
             {timeStr}
           </span>
-          <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 text-shadow-contrast whitespace-nowrap">
+          <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 text-shadow-contrast whitespace-nowrap">
             {dateStr}
           </span>
         </div>
       </div>
 
       {/* Weather & Location Modal */}
+      {modalOpen && (
+      <Suspense fallback={null}>
       <WeatherModal
         open={modalOpen}
         onOpenChange={setModalOpen}
@@ -186,6 +189,8 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
         onSelectCustomLocation={handleSelectCustomLocation}
         isRefreshing={isRefreshing}
       />
+      </Suspense>
+      )}
     </>
   );
 }

@@ -14,18 +14,11 @@ import {
   Search,
   Check,
   RefreshCw,
-  Sun,
-  Cloud,
-  CloudSun,
-  CloudRain,
-  CloudDrizzle,
-  CloudSnow,
-  CloudLightning,
-  CloudFog,
   Loader2,
   Sparkles,
   X,
 } from "lucide-react";
+import { renderWeatherIcon } from "./weatherIcon";
 
 export interface WeatherData {
   city: string;
@@ -85,28 +78,6 @@ const POPULAR_CITIES = [
   { name: "伦敦", admin1: "London", country: "英国", lat: 51.5074, lon: -0.1278 },
 ];
 
-export function renderWeatherIcon(iconType: string, className = "h-5 w-5") {
-  switch (iconType) {
-    case "sun":
-      return <Sun className={`${className} fill-amber-400 text-amber-500 animate-[spin_24s_linear_infinite]`} />;
-    case "cloud-sun":
-      return <CloudSun className={`${className} text-amber-400`} />;
-    case "cloud":
-      return <Cloud className={`${className} text-zinc-400`} />;
-    case "cloud-fog":
-      return <CloudFog className={`${className} text-zinc-400`} />;
-    case "cloud-drizzle":
-      return <CloudDrizzle className={`${className} text-blue-400`} />;
-    case "cloud-rain":
-      return <CloudRain className={`${className} text-blue-500`} />;
-    case "cloud-snow":
-      return <CloudSnow className={`${className} text-sky-300`} />;
-    case "cloud-lightning":
-      return <CloudLightning className={`${className} text-amber-500`} />;
-    default:
-      return <Sun className={`${className} fill-amber-400 text-amber-500`} />;
-  }
-}
 
 interface CityResult {
   id?: number | string;
@@ -226,7 +197,7 @@ export function WeatherModal({
                     {currentWeather?.city || preference.city || "获取中..."}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
                       isIpMode
                         ? "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400"
                         : "bg-violet-500/10 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400"
@@ -292,7 +263,7 @@ export function WeatherModal({
                 </div>
                 <div className="text-left">
                   <div className="font-semibold text-xs sm:text-sm">按网络 IP 自动定位</div>
-                  <div className="text-[11px] opacity-75">
+                  <div className="text-xs opacity-75">
                     根据你的网络出口 IP 智能获取所在位置与天气
                   </div>
                 </div>
@@ -368,7 +339,7 @@ export function WeatherModal({
                         <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 group-hover:text-violet-600 dark:group-hover:text-violet-400">
                           {item.name}
                         </div>
-                        <div className="text-[11px] text-zinc-400 truncate">
+                        <div className="text-xs text-zinc-400 truncate">
                           {[item.admin1, item.country].filter(Boolean).join(" · ")}
                         </div>
                       </div>
@@ -388,7 +359,7 @@ export function WeatherModal({
 
           {/* Action 3: Popular cities shortcut chips */}
           <div className="space-y-2 pt-1">
-            <div className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider flex items-center gap-1">
+            <div className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider flex items-center gap-1">
               <Sparkles className="h-3 w-3 text-amber-500" />
               <span>热门城市快捷切换</span>
             </div>

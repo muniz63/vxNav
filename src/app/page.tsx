@@ -1,24 +1,33 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from "react";
 import { useSearchParams } from "next/navigation";
 import { useBookmarkStore } from "@/hooks/useBookmarkStore";
 import { Bookmark, Folder, SortOption } from "@/types";
 import Header from "@/components/Header";
 import FolderNav from "@/components/FolderNav";
 import BookmarkCard from "@/components/BookmarkCard";
-import AddBookmarkModal from "@/components/AddBookmarkModal";
-import FolderModal from "@/components/FolderModal";
-import BackgroundModal from "@/components/BackgroundModal";
-import TransparencyPanel from "@/components/TransparencyPanel";
-import BookmarkletModal from "@/components/BookmarkletModal";
-import AuthModal from "@/components/AuthModal";
-import CommandPalette from "@/components/CommandPalette";
-import BatchActionBar from "@/components/BatchActionBar";
-import ClickSpark from "@/components/ui/click-spark";
-import { motion, AnimatePresence } from "motion/react";
 import { Plus, Pin, FolderSearch, BookmarkPlus, Loader2, ChevronRight, X, Flame, Trash2 } from "lucide-react";
 import { frequentBookmarks } from "@/lib/frequent";
+
+// Modals/panels are lazy-loaded on first open (React.lazy fetches the
+// chunk only when rendered) so they stay out of the first-screen bundle.
+function ModalLoading() {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center" role="status" aria-label="加载中">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
+    </div>
+  );
+}
+const AddBookmarkModal = lazy(() => import("@/components/AddBookmarkModal"));
+const FolderModal = lazy(() => import("@/components/FolderModal"));
+const BackgroundModal = lazy(() => import("@/components/BackgroundModal"));
+const TransparencyPanel = lazy(() => import("@/components/TransparencyPanel"));
+const BookmarkletModal = lazy(() => import("@/components/BookmarkletModal"));
+const AuthModal = lazy(() => import("@/components/AuthModal"));
+const CommandPalette = lazy(() => import("@/components/CommandPalette"));
+const BatchActionBar = lazy(() => import("@/components/BatchActionBar"));
+const ClickSpark = lazy(() => import("@/components/ui/click-spark"));
 
 function NavigationContent() {
   const {
@@ -36,6 +45,7 @@ function NavigationContent() {
     togglePin,
     recordVisit,
     applyLinkCheck,
+    markBookmarkAlive,
     reorderBookmarks,
     moveBookmarkToFolder,
     batchDeleteBookmarks,
@@ -90,20 +100,20 @@ function NavigationContent() {
   const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
   const [dragOverSectionFolderId, setDragOverSectionFolderId] = useState<string | null>(null);
 
-  const handleDragStart = (e: React.DragEvent, id: string) => {
+  const handleDragStart = useCallback((e: React.DragEvent, id: string) => {
     setDraggedId(id);
     e.dataTransfer.setData("text/plain", id);
-  };
+  }, []);
 
-  const handleDragEnd = () => {
+  const handleDragEnd = useCallback(() => {
     setDraggedId(null);
     setDragOverCardId(null);
     setDragOverSectionFolderId(null);
-  };
+  }, []);
 
-  const handleCardDragOver = (e: React.DragEvent) => {
+  const handleCardDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-  };
+  }, []);
 
   const handleCardDragEnter = (e: React.DragEvent, targetId: string) => {
     if (draggedId && draggedId !== targetId) {
@@ -135,11 +145,11 @@ function NavigationContent() {
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const handleToggleSelect = (id: string) => {
+  const handleToggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
 
   const handleClearSelection = () => {
     setSelectedIds([]);
@@ -367,10 +377,10 @@ function NavigationContent() {
     return sortBookmarks(list);
   }, [bookmarks, searchQuery, activeFolderId, sortBookmarks]);
 
-  const handleEditBookmark = (bookmark: Bookmark) => {
+  const handleEditBookmark = useCallback((bookmark: Bookmark) => {
     setEditingBookmark(bookmark);
     setAddModalOpen(true);
-  };
+  }, []);
 
   const handleCreateBookmark = () => {
     setEditingBookmark(null);
@@ -388,7 +398,7 @@ function NavigationContent() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden flex flex-col">
+    <div data-density={settings.density ?? "comfortable"} className="relative min-h-screen w-full overflow-hidden flex flex-col">
       {/* Dynamic Background Layer */}
       {settings.backgroundImage ? (
         <div
@@ -411,11 +421,12 @@ function NavigationContent() {
         }}
       />
 
-      {/* Ambient Radial Glow */}
-      <div className="pointer-events-none fixed -top-40 left-1/2 -z-10 h-[500px] w-[800px] -translate-x-1/2 rounded-full bg-violet-500/8 dark:bg-violet-600/10 blur-[120px]" />
-
       {/* Click Sparkles */}
-      {settings.clickSparkEnabled && <ClickSpark sparkColor="#8b5cf6" />}
+      {settings.clickSparkEnabled && (
+        <Suspense fallback={null}>
+          <ClickSpark sparkColor="#8b5cf6" />
+        </Suspense>
+      )}
 
       {/* Header */}
       <Header
@@ -449,7 +460,7 @@ function NavigationContent() {
         {isLoaded && !user && !guestBannerDismissed && (
           <div
             role="status"
-            className="mb-4 flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-zinc-800 backdrop-blur-xl dark:text-zinc-200"
+            className="mb-4 flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[13px] text-zinc-800 backdrop-blur-md dark:text-zinc-200"
           >
             <span className="flex-1">
               当前为游客模式，收藏只保存在本机浏览器，登录后可多端同步。
@@ -457,7 +468,7 @@ function NavigationContent() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="shrink-0 font-semibold text-violet-600 hover:underline dark:text-violet-400"
+              className="flex min-h-10 shrink-0 items-center font-semibold text-violet-700 dark:text-violet-300 hover:underline dark:text-violet-400"
             >
               登录 / 注册
             </button>
@@ -465,7 +476,7 @@ function NavigationContent() {
               type="button"
               aria-label="关闭游客模式提示"
               onClick={() => setDismissedEpoch(authEpoch)}
-              className="shrink-0 rounded-lg p-1 text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-600 dark:text-zinc-300 -my-2 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -476,14 +487,14 @@ function NavigationContent() {
         {linkCheckNote && (
           <div
             role="status"
-            className="mb-4 flex items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-zinc-800 backdrop-blur-xl dark:text-zinc-200"
+            className="mb-4 flex items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-[13px] text-zinc-800 backdrop-blur-md dark:text-zinc-200"
           >
             <span className="flex-1">{linkCheckNote}</span>
             {deadBookmarks.length > 0 && (
               <button
                 type="button"
                 onClick={handleCleanDead}
-                className="flex shrink-0 items-center gap-1 font-semibold text-red-600 hover:underline dark:text-red-400"
+                className="flex min-h-10 shrink-0 items-center gap-1 font-semibold text-red-700 hover:underline dark:text-red-400"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 清理失效项
@@ -493,7 +504,7 @@ function NavigationContent() {
               type="button"
               aria-label="关闭检测结果"
               onClick={() => setLinkCheckNote(null)}
-              className="shrink-0 rounded-lg p-1 text-zinc-500 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-600 dark:text-zinc-300 -my-2 transition-colors hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -524,32 +535,24 @@ function NavigationContent() {
           />
         </div>
 
-        {/* Content Section with AnimatePresence */}
-        <AnimatePresence mode="wait">
+        {/* Content Section */}
           {!isLoaded ? (
-            <motion.div
+            <div
               key="loading"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex h-64 items-center justify-center"
+              className="card-enter flex h-64 items-center justify-center"
             >
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-violet-500 border-t-transparent" />
-            </motion.div>
+            </div>
           ) : filteredBookmarks.length === 0 ? (
             /* Empty State */
-            <motion.div
+            <div
               key="empty"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.3 }}
-              className="flex min-h-[350px] flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-[var(--glass-bg)] p-8 text-center backdrop-blur-xl"
+              className="card-enter flex min-h-[350px] flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-[var(--glass-bg)] p-8 text-center backdrop-blur-md"
             >
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-500 dark:text-violet-400 border border-violet-500/20 mb-3">
                 <FolderSearch className="h-7 w-7" />
               </div>
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">暂无书签</h3>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">暂无书签</h3>
               <p className="mt-1 max-w-sm text-xs text-zinc-600 dark:text-zinc-300 font-medium">
                 {searchQuery
                   ? `未找到与 "${searchQuery}" 相关的书签`
@@ -559,7 +562,7 @@ function NavigationContent() {
                 <button
                   type="button"
                   onClick={handleCreateBookmark}
-                  className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 transition-colors shadow-[0_0_20px_rgba(139,92,246,0.3)]"
+                  className="flex min-h-10 items-center gap-1.5 rounded-xl bg-violet-600 px-4 text-[13px] font-semibold text-white hover:bg-violet-500 transition-colors shadow-sm"
                 >
                   <Plus className="h-4 w-4" />
                   <span>添加书签</span>
@@ -567,28 +570,24 @@ function NavigationContent() {
                 <button
                   type="button"
                   onClick={() => setBookmarkletModalOpen(true)}
-                  className="flex items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/80 px-4 py-2 text-xs font-semibold text-zinc-800 dark:text-white hover:text-black dark:hover:text-zinc-200 transition-colors shadow-sm"
+                  className="flex min-h-10 items-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/80 px-4 text-[13px] font-semibold text-zinc-800 dark:text-white hover:text-black dark:hover:text-zinc-200 transition-colors shadow-sm"
                 >
                   <BookmarkPlus className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                   <span>快捷收藏</span>
                 </button>
               </div>
-            </motion.div>
+            </div>
           ) : activeFolderId === "all" && !searchQuery.trim() ? (
             /* "All" View */
-            <motion.div
+            <div
               key="all-view"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.3 }}
-              className="space-y-9"
+              className="card-enter space-y-9"
             >
               {/* Smart Frequent Section (auto, pinned excluded) */}
               {frequent.length > 0 && (
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
+                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
                       <Flame className="h-4 w-4 text-orange-500" />
                       <span>常用</span>
                     </h3>
@@ -596,7 +595,7 @@ function NavigationContent() {
                       {frequent.length}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+                  <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
                     {frequent.map((bm) => (
                       <BookmarkCard
                         key={bm.id}
@@ -606,6 +605,7 @@ function NavigationContent() {
                         onEdit={handleEditBookmark}
                         onDelete={deleteBookmark}
                         onTogglePin={togglePin}
+                        onRestore={markBookmarkAlive}
                         isGuest={!user}
                         draggable={false}
                         isBatchMode={isBatchMode}
@@ -626,8 +626,8 @@ function NavigationContent() {
                       onClick={() => setActiveFolderId("pinned")}
                       className="group/title flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer text-left"
                     >
-                      <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
-                        <span className="text-base select-none">⭐</span>
+                      <h3 className="text-sm font-semibold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
+                        <span className="text-sm select-none">⭐</span>
                         <span>置顶</span>
                       </h3>
                       <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
@@ -636,7 +636,7 @@ function NavigationContent() {
                       <ChevronRight className="h-4 w-4 text-zinc-400 group-hover/title:translate-x-0.5 transition-transform" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+                  <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
                     {pinnedBookmarks.map((bm) => (
                       <BookmarkCard
                         key={bm.id}
@@ -646,6 +646,7 @@ function NavigationContent() {
                         onEdit={handleEditBookmark}
                         onDelete={deleteBookmark}
                         onTogglePin={togglePin}
+                        onRestore={markBookmarkAlive}
                         isGuest={!user}
                         draggable={!searchQuery.trim()}
                         onDragStart={handleDragStart}
@@ -723,8 +724,8 @@ function NavigationContent() {
                         onClick={() => setActiveFolderId(folder.id)}
                         className="group/title flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer text-left"
                       >
-                        <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
-                          {!hasCustomEmoji && <span className="text-base select-none">{categoryIcon}</span>}
+                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-white text-shadow-contrast tracking-tight flex items-center gap-1.5">
+                          {!hasCustomEmoji && <span className="text-sm select-none">{categoryIcon}</span>}
                           <span>{folder.name}</span>
                         </h3>
                         <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
@@ -744,7 +745,7 @@ function NavigationContent() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+                    <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
                       {folderBms.map((bm) => (
                         <BookmarkCard
                           key={bm.id}
@@ -754,6 +755,7 @@ function NavigationContent() {
                           onEdit={handleEditBookmark}
                           onDelete={deleteBookmark}
                           onTogglePin={togglePin}
+                        onRestore={markBookmarkAlive}
                           isGuest={!user}
                           draggable={!searchQuery.trim()}
                           onDragStart={handleDragStart}
@@ -817,8 +819,8 @@ function NavigationContent() {
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-white text-shadow-contrast flex items-center gap-1.5">
-                          <span className="text-base select-none">📁</span>
+                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-white text-shadow-contrast flex items-center gap-1.5">
+                          <span className="text-sm select-none">📁</span>
                           <span>未分类</span>
                         </h3>
                         <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
@@ -827,7 +829,7 @@ function NavigationContent() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+                    <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
                       {orphanBms.map((bm) => (
                         <BookmarkCard
                           key={bm.id}
@@ -837,6 +839,7 @@ function NavigationContent() {
                           onEdit={handleEditBookmark}
                           onDelete={deleteBookmark}
                           onTogglePin={togglePin}
+                        onRestore={markBookmarkAlive}
                           isGuest={!user}
                           draggable={!searchQuery.trim()}
                           onDragStart={handleDragStart}
@@ -855,16 +858,12 @@ function NavigationContent() {
                   </section>
                 );
               })()}
-            </motion.div>
+            </div>
           ) : (
             /* Filtered or Specific Folder */
-            <motion.div
+            <div
               key={`filtered-${activeFolderId}`}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.3 }}
-              className="space-y-4"
+              className="card-enter space-y-4"
             >
               <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-300 font-medium text-shadow-contrast">
                 <span>共 {filteredBookmarks.length} 个书签</span>
@@ -879,7 +878,7 @@ function NavigationContent() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
+              <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
                 {filteredBookmarks.map((bm) => (
                   <BookmarkCard
                     key={bm.id}
@@ -889,6 +888,7 @@ function NavigationContent() {
                     onEdit={handleEditBookmark}
                     onDelete={deleteBookmark}
                     onTogglePin={togglePin}
+                        onRestore={markBookmarkAlive}
                     isGuest={!user}
                     draggable={!searchQuery.trim()}
                     onDragStart={handleDragStart}
@@ -904,14 +904,13 @@ function NavigationContent() {
                   />
                 ))}
               </div>
-            </motion.div>
+            </div>
           )}
-        </AnimatePresence>
       </main>
 
       {/* Floating Batch Action Toolbar */}
-      <AnimatePresence>
-        {isBatchMode && (
+      {isBatchMode && (
+          <Suspense fallback={null}>
           <BatchActionBar
             selectedIds={selectedIds}
             totalVisibleCount={filteredBookmarks.length}
@@ -923,26 +922,13 @@ function NavigationContent() {
             onBatchTogglePin={handleBatchTogglePin}
             onExitBatchMode={handleExitBatchMode}
           />
-        )}
-      </AnimatePresence>
-
-      {/* Decorative Corner Text from Reference Mockup */}
-      <div className="pointer-events-none fixed bottom-4 left-6 z-20 hidden md:block text-xs font-serif italic text-white/50 dark:text-white/40 select-none tracking-wider text-shadow-contrast">
-        Good Things Take Time.
-      </div>
-      <div className="pointer-events-none fixed bottom-4 right-6 z-20 hidden md:block text-xs font-medium text-white/50 dark:text-white/40 select-none tracking-widest text-shadow-contrast">
-        保持热爱 继续前行 ☺
-      </div>
+          </Suspense>
+      )}
 
       {/* Background Bookmark Metadata Enrichment Progress Toast */}
-      <AnimatePresence>
-        {enrichStatus.running && (
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl border border-white/30 dark:border-white/10 bg-white/85 dark:bg-zinc-900/85 px-4 py-3 shadow-2xl backdrop-blur-xl"
+      {enrichStatus.running && (
+          <div
+            className="card-enter fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl border border-white/30 dark:border-white/10 bg-white/85 dark:bg-zinc-900/85 px-4 py-3 shadow-2xl backdrop-blur-md"
           >
             <Loader2 className="h-4 w-4 animate-spin text-violet-600 dark:text-violet-400 shrink-0" />
             <div className="flex flex-col gap-1">
@@ -950,7 +936,7 @@ function NavigationContent() {
                 <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                   正在获取网站信息
                 </span>
-                <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                   {enrichStatus.current} / {enrichStatus.total}
                 </span>
               </div>
@@ -963,11 +949,12 @@ function NavigationContent() {
                 />
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
 
       {/* Modals */}
+      <Suspense fallback={<ModalLoading />}>
+      {addModalOpen && (
       <AddBookmarkModal
         open={addModalOpen}
         onOpenChange={(isOpen) => {
@@ -982,7 +969,9 @@ function NavigationContent() {
         onSave={addBookmark}
         onUpdate={updateBookmark}
       />
+      )}
 
+      {folderModalOpen && (
       <FolderModal
         open={folderModalOpen}
         onOpenChange={setFolderModalOpen}
@@ -993,18 +982,23 @@ function NavigationContent() {
         onUpdate={updateFolder}
         onDelete={deleteFolder}
       />
+      )}
 
+      {backgroundModalOpen && (
       <BackgroundModal
         open={backgroundModalOpen}
         onOpenChange={setBackgroundModalOpen}
         settings={settings}
         onUpdateSettings={updateSettings}
+        isGuest={isGuest}
         onOpenTransparencyPanel={() => {
           setBackgroundModalOpen(false);
           setTransparencyPanelOpen(true);
         }}
       />
+      )}
 
+      {transparencyPanelOpen && (
       <TransparencyPanel
         open={transparencyPanelOpen}
         onClose={() => setTransparencyPanelOpen(false)}
@@ -1015,12 +1009,16 @@ function NavigationContent() {
           setBackgroundModalOpen(true);
         }}
       />
+      )}
 
+      {bookmarkletModalOpen && (
       <BookmarkletModal
         open={bookmarkletModalOpen}
         onOpenChange={setBookmarkletModalOpen}
       />
+      )}
 
+      {paletteOpen && (
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -1032,13 +1030,17 @@ function NavigationContent() {
         }}
         onAddBookmark={handleCreateBookmark}
       />
+      )}
 
+      {authModalOpen && (
       <AuthModal
         open={authModalOpen}
         onOpenChange={setAuthModalOpen}
         onLoginSuccess={handleLoginSuccess}
         localBookmarksCount={bookmarks.length}
       />
+      )}
+      </Suspense>
     </div>
   );
 }

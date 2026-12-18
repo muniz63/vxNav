@@ -31,3 +31,20 @@ test("newer edit wins when both sides changed", () => {
   );
   assert.equal(merged.bookmarks[0].title, "云端");
 });
+
+import { isClickOnlyChange } from "../src/lib/syncMerge.ts";
+
+test("isClickOnlyChange: visit counters only", () => {
+  const folders = [{ id: "f1", name: "F", order: 1 }];
+  const settings = {};
+  const bm = { id: "a", folderId: "f1", title: "A", url: "https://a.example", createdAt: 1, clickCount: 1 };
+  const prev = { folders, settings, bookmarks: [bm] };
+  const clicked = { folders, settings, bookmarks: [{ ...bm, clickCount: 2, lastClickedAt: 9, updatedAt: 9 }] };
+  assert.equal(isClickOnlyChange(prev, clicked), true);
+  // real edits are not click-only
+  assert.equal(isClickOnlyChange(prev, { folders, settings, bookmarks: [{ ...bm, title: "B" }] }), false);
+  assert.equal(isClickOnlyChange(prev, { folders, settings: { x: 1 }, bookmarks: clicked.bookmarks }), false);
+  assert.equal(isClickOnlyChange(prev, { folders, settings, bookmarks: [] }), false);
+  assert.equal(isClickOnlyChange(null, clicked), false);
+  assert.equal(isClickOnlyChange(prev, prev), false);
+});

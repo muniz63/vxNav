@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { frequentBookmarks } from "../src/lib/frequent.ts";
-import { classifyLinkStatus } from "../src/lib/linkCheck.ts";
+import { classifyLinkStatus, needsGetRecheck, resolveLinkVerdict, applyLinkVerdict } from "../src/lib/linkCheck.ts";
 
 const NOW = 1_700_000_000_000;
 const DAY = 86_400_000;
@@ -39,4 +39,28 @@ test("link verdict: only 404/410 are dead", () => {
   for (const s of [500, 502, 503, 400, null]) {
     assert.equal(classifyLinkStatus(s), "unknown", String(s));
   }
+});
+
+test("link verdict: HEAD misjudgement is rechecked with GET", () => {
+  // HEAD clearly alive -> no recheck needed
+  for (const s of [200, 301, 403, 405, 429]) assert.equal(needsGetRecheck(s), false, String(s));
+  // HEAD 404/405/timeout/5xx must be rechecked, never judged on HEAD alone
+  for (const s of [404, 410, 500, null]) assert.equal(needsGetRecheck(s), true, String(s));
+  // Site opens fine via GET despite HEAD 404 -> ok (the reported bug)
+  assert.equal(resolveLinkVerdict(404, 200), "ok");
+  assert.equal(resolveLinkVerdict(404, 403), "ok");
+  assert.equal(resolveLinkVerdict(null, 200), "ok");
+  // Dead only when GET also definitively 404/410
+  assert.equal(resolveLinkVerdict(404, 404), "dead");
+  assert.equal(resolveLinkVerdict(404, 410), "dead");
+  // GET inconclusive -> unknown, not dead
+  assert.equal(resolveLinkVerdict(404, null), "unknown");
+  assert.equal(resolveLinkVerdict(404, 503), "unknown");
+  assert.equal(resolveLinkVerdict(null, null), "unknown");
+});
+
+test("link status: recheck overwrites and clears old dead mark", () => {
+  assert.equal(applyLinkVerdict("ok"), "ok"); // recovery on recheck
+  assert.equal(applyLinkVerdict("unknown"), undefined); // inconclusive clears grey-out
+  assert.equal(applyLinkVerdict("dead"), "dead");
 });

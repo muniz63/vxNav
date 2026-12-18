@@ -12,8 +12,8 @@ import {
   Globe,
   ExternalLink,
   Flame,
+  HeartPulse,
 } from "lucide-react";
-import { motion, useScroll, useTransform, useSpring } from "motion/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +30,7 @@ interface BookmarkCardProps {
   onEdit: (bookmark: Bookmark) => void;
   onDelete: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onRestore?: (id: string) => void;
   isGuest?: boolean;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent, id: string) => void;
@@ -45,13 +46,14 @@ interface BookmarkCardProps {
   onToggleSelect?: (id: string) => void;
 }
 
-export function BookmarkCard({
+function BookmarkCardInner({
   bookmark,
   folder,
   onVisit,
   onEdit,
   onDelete,
   onTogglePin,
+  onRestore,
   isGuest = false,
   draggable = true,
   onDragStart,
@@ -68,30 +70,7 @@ export function BookmarkCard({
 }: BookmarkCardProps) {
   const [imgError, setImgError] = useState(false);
   const [copied, setCopied] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
-
-  // Scroll-linked progress animation:
-  // Starts when card enters bottom of viewport ("start end", progress 0)
-  // Completes when card reaches 70% from top of viewport ("start 70%", progress 1)
-  const { scrollYProgress } = useScroll({
-    target: cardRef,
-    offset: ["start end", "start 70%"],
-  });
-
-  // Spring physics smoothing for seamless wheel tracking without stutter
-  // Optimized for high refresh rate displays (60Hz/120Hz/144Hz) and mouse wheel steps:
-  // Low mass (0.15) for zero-latency response, well-damped spring to eliminate jerky stops
-  const smoothProgress = useSpring(scrollYProgress, {
-    mass: 0.15,
-    stiffness: 120,
-    damping: 24,
-    restDelta: 0.0005,
-  });
-
-  // Smooth progression: 0.85 -> 1.0 scale, 0.5 -> 1.0 opacity
-  const scale = useTransform(smoothProgress, [0, 1], [0.85, 1]);
-  const opacity = useTransform(smoothProgress, [0, 1], [0.5, 1]);
 
   // Extract clean domain for display
   let domain = "";
@@ -170,23 +149,15 @@ export function BookmarkCard({
         isDragging
           ? "opacity-35 scale-95"
           : isDragOver
-          ? "ring-2 ring-violet-500 scale-[1.02] shadow-[0_0_25px_rgba(139,92,246,0.35)]"
+          ? "ring-2 ring-violet-500 scale-[1.02] shadow-sm"
           : isSelected
-          ? "ring-2 ring-violet-600 dark:ring-violet-400 scale-[1.01] shadow-[0_4px_20px_rgba(139,92,246,0.25)]"
+          ? "ring-2 ring-violet-600 dark:ring-violet-400 scale-[1.01] shadow-sm"
           : ""
       }`}
     >
-      <motion.div
-        ref={cardRef}
-        style={{
-          scale,
-          opacity,
-          transformOrigin: "center top",
-          willChange: "transform, opacity",
-        }}
-        whileHover={{ y: isDragging ? 0 : -3 }}
+      <div
         onClick={handleCardClick}
-        className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border transition-[border-color,box-shadow] duration-200 select-none ${
+        className={`bookmark-card card-enter group relative flex flex-col justify-between overflow-hidden rounded-2xl border transition-[border-color,box-shadow,transform] duration-200 select-none ${isDragging ? "" : "hover:-translate-y-px"} ${
           isDragging
             ? "border-dashed border-violet-500 bg-violet-500/10 cursor-grabbing"
             : isDragOver
@@ -195,8 +166,8 @@ export function BookmarkCard({
             ? "border-violet-500/80 bg-violet-500/[0.08] dark:bg-violet-500/[0.15] cursor-pointer"
             : isBatchMode
             ? "border-white/60 dark:border-white/10 bg-[var(--glass-card-bg)] hover:border-violet-400/50 cursor-pointer"
-            : "border-white/60 dark:border-white/10 bg-[var(--glass-card-bg)] hover:border-violet-400/50 hover:shadow-[0_12px_30px_-5px_rgba(139,92,246,0.18),0_4px_20px_rgba(0,0,0,0.06)] cursor-grab active:cursor-grabbing"
-        } p-3.5 sm:p-4.5 backdrop-blur-xl transform-gpu ${bookmark.linkStatus === "dead" ? "opacity-60 saturate-50" : ""}`}
+            : "border-white/60 dark:border-white/10 bg-[var(--glass-card-bg)] hover:border-violet-400/50 hover:shadow-[0_8px_24px_-6px_rgba(0,0,0,0.12)] cursor-grab active:cursor-grabbing"
+        } p-3.5 sm:p-4 backdrop-blur-md transform-gpu ${bookmark.linkStatus === "dead" ? "opacity-60 saturate-50" : ""}`}
       >
         {/* Batch Selection Checkbox Indicator */}
         {isBatchMode && (
@@ -206,7 +177,7 @@ export function BookmarkCard({
               e.stopPropagation();
               onToggleSelect?.(bookmark.id);
             }}
-            className="absolute top-3.5 right-3.5 z-30 flex items-center justify-center cursor-pointer transition-transform hover:scale-110"
+            className="absolute top-3.5 right-3.5 z-30 flex items-center justify-center cursor-pointer transition-transform "
             title={isSelected ? "取消选择" : "选择"}
           >
             <div
@@ -225,12 +196,12 @@ export function BookmarkCard({
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-start gap-3 min-w-0 flex-1">
             {/* Favicon Icon container - rounded-2xl squircle matching reference */}
-            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/40 dark:border-white/10 bg-white/70 dark:bg-white/10 backdrop-blur-md shadow-sm group-hover:border-violet-400/40 transition-colors">
+            <div className="card-icon relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/40 dark:border-white/10 bg-white/70 dark:bg-white/10 group-hover:border-violet-400/40 transition-colors">
               {!imgError && bookmark.icon ? (
                 <img
                   src={bookmark.icon}
                   alt={cleanTitle}
-                  className="h-6 w-6 object-contain transition-transform duration-300 group-hover:scale-110"
+                  className="h-6 w-6 object-contain "
                   onError={() => setImgError(true)}
                   loading="lazy"
                 />
@@ -246,14 +217,14 @@ export function BookmarkCard({
               <div className="flex items-center gap-1.5 min-w-0">
                 <h4
                   title={cleanTitle}
-                  className="truncate text-sm font-bold text-zinc-900 dark:text-white group-hover:text-violet-600 dark:group-hover:text-violet-300 transition-colors text-shadow-contrast"
+                  className="truncate text-sm font-semibold text-zinc-900 dark:text-white group-hover:text-violet-600 dark:group-hover:text-violet-300 transition-colors text-shadow-contrast"
                 >
                   {cleanTitle}
                 </h4>
                 {bookmark.linkStatus === "dead" && (
                   <span
                     title="死链检测判定失效（404/410）"
-                    className="shrink-0 rounded-full bg-red-500/15 px-1.5 py-px text-[10px] font-semibold text-red-600 dark:text-red-400 border border-red-500/30"
+                    className="shrink-0 rounded-full bg-red-500/15 px-1.5 py-px text-xs font-semibold text-red-600 dark:text-red-400 border border-red-500/30"
                   >
                     失效
                   </span>
@@ -262,7 +233,7 @@ export function BookmarkCard({
 
               <p
                 title={bookmark.url}
-                className="truncate text-xs font-mono text-zinc-500 dark:text-zinc-400 transition-colors font-medium text-shadow-contrast mt-0.5"
+                className="truncate text-xs font-mono text-zinc-600 dark:text-zinc-300 transition-colors font-medium text-shadow-contrast mt-0.5"
               >
                 {domain}
               </p>
@@ -284,13 +255,27 @@ export function BookmarkCard({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="rounded-lg p-1 text-zinc-400 dark:text-zinc-400 opacity-60 transition-all hover:bg-zinc-200 dark:hover:bg-zinc-800 hover:text-black dark:hover:text-white hover:opacity-100 focus:opacity-100 cursor-pointer"
+                    className="flex h-10 w-10 sm:h-8 sm:w-8 -mr-2 items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-300 opacity-70 transition-all hover:bg-zinc-200 dark:hover:bg-zinc-800 hover:text-black dark:hover:text-white hover:opacity-100 focus:opacity-100 cursor-pointer"
                     aria-label="操作菜单"
                   >
                     <MoreVertical className="h-4 w-4" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-40">
+                  {bookmark.linkStatus === "dead" && onRestore && (
+                    <>
+                      <DropdownMenuItem
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRestore(bookmark.id);
+                        }}
+                      >
+                        <HeartPulse className="mr-2 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>标记正常</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
                   <DropdownMenuItem
                     onClick={(e) => {
                       e.stopPropagation();
@@ -341,19 +326,19 @@ export function BookmarkCard({
         </div>
 
         {/* Description */}
-        <p className="mt-2.5 line-clamp-2 min-h-[2.2rem] text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed font-normal text-shadow-contrast">
+        <p className="card-desc mt-2.5 line-clamp-2 min-h-[2.2rem] text-[13px] text-zinc-600 dark:text-zinc-300 leading-relaxed font-normal text-shadow-contrast">
           {cleanDescription || "暂无描述"}
         </p>
 
         {/* Card Footer: Folder Pill Tag & Visit Count on Left, External Link Icon on Right */}
-        <div className="mt-3 flex items-center justify-between text-[11px]">
+        <div className="card-footer mt-3 flex items-center justify-between text-xs">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {folder ? (
-              <span className="inline-flex items-center rounded-full bg-blue-100/70 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/40 px-2 py-0.5 text-[11px] font-semibold text-shadow-contrast truncate max-w-[85px]">
+              <span className="inline-flex items-center rounded-full bg-blue-100/70 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/50 dark:border-blue-800/40 px-2 py-0.5 text-xs font-semibold text-shadow-contrast truncate max-w-[85px]">
                 {stripEmojis(folder.name)}
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-zinc-200/60 dark:bg-zinc-800/60 text-zinc-600 dark:text-zinc-300 px-2 py-0.5 text-[11px] font-semibold">
+              <span className="inline-flex items-center rounded-full bg-zinc-200/60 dark:bg-zinc-800/60 text-zinc-600 dark:text-zinc-300 px-2 py-0.5 text-xs font-semibold">
                 常用
               </span>
             )}
@@ -361,20 +346,23 @@ export function BookmarkCard({
             {/* 访问统计标签 */}
             <span
               title={`已访问 ${bookmark.clickCount || 0} 次`}
-              className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 dark:bg-amber-400/15 border border-amber-500/20 dark:border-amber-400/20 px-2 py-0.5 text-[10px] font-mono font-medium text-amber-700 dark:text-amber-300 shrink-0"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 dark:bg-amber-400/15 border border-amber-500/20 dark:border-amber-400/20 px-2 py-0.5 text-xs font-mono font-medium text-amber-700 dark:text-amber-300 shrink-0"
             >
               <Flame className="h-2.5 w-2.5 text-amber-500 fill-amber-500/40" />
               <span>{bookmark.clickCount || 0} 次</span>
             </span>
           </div>
 
-          <span className="flex items-center text-zinc-400 dark:text-zinc-500 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors shrink-0">
+          <span className="flex items-center text-zinc-500 dark:text-zinc-400 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors shrink-0">
             <ExternalLink className="h-3.5 w-3.5" />
           </span>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }
 
+// Memoised: search typing / drag state changes in the parent no longer
+// re-render every card; only cards whose props actually changed update.
+export const BookmarkCard = React.memo(BookmarkCardInner);
 export default BookmarkCard;

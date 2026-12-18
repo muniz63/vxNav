@@ -5,7 +5,9 @@ import { Bookmark, Folder, Settings, SearchEngine } from "@/types";
 import { DEFAULT_BOOKMARKS, DEFAULT_FOLDERS, DEFAULT_SETTINGS } from "@/lib/constants";
 import { stripEmojis } from "@/lib/utils";
 import { parseBrowserBookmarkHtml, generateBrowserBookmarkHtml } from "@/lib/bookmarkParser";
-import { mergeSyncData, SyncData } from "@/lib/syncMerge";
+import { mergeSyncData, isClickOnlyChange, SyncData } from "@/lib/syncMerge";
+import { applyLinkVerdict } from "@/lib/linkCheck";
+import { collectDataUrlWallpapers, replaceWallpapers } from "@/lib/wallpaper";
 
 const STORAGE_KEY_FOLDERS = "nav_obsidian_folders_v1";
 const STORAGE_KEY_BOOKMARKS = "nav_obsidian_bookmarks_v1";
@@ -75,6 +77,9 @@ export function useBookmarkStore() {
   const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
   const retryAttemptRef = useRef<number>(0);
   const runPushLoopRef = useRef<(() => Promise<void>) | null>(null);
+  const prevAutoSyncDataRef = useRef<SyncData | null>(null);
+  const clickWindowStartRef = useRef<number | null>(null);
+  const wallpaperMigratingRef = useRef<boolean>(false);
 
   useEffect(() => {
     currentDataRef.current = { folders, bookmarks, settings };
@@ -504,7 +509,8 @@ export function useBookmarkStore() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-sync on local user changes (250ms debounced, serialized by queuePush)
+  // Auto-sync on local user changes (250ms debounced; click-only changes
+  // merge over 5s; serialized by queuePush)
   useEffect(() => {
     if (!isLoaded || !user || !isInitialSyncDoneRef.current) return;
     const data: SyncData = { folders, bookmarks, settings };
@@ -515,12 +521,58 @@ export function useBookmarkStore() {
     dirtyRef.current = true;
     persistSyncMeta();
 
+    // Visit-counter-only changes merge over a 5s window (one whole-package
+    // push instead of one per click); any real edit resets to 250ms.
+    // Page-hide/close flush below still fires immediately either way.
+    const clickOnly = isClickOnlyChange(prevAutoSyncDataRef.current, data);
+    prevAutoSyncDataRef.current = data;
+    let delay = 250;
+    if (clickOnly) {
+      if (clickWindowStartRef.current === null) clickWindowStartRef.current = Date.now();
+      delay = Math.max(0, 5000 - (Date.now() - clickWindowStartRef.current));
+    } else {
+      clickWindowStartRef.current = null;
+    }
     if (syncDebounceTimer.current) clearTimeout(syncDebounceTimer.current);
-    syncDebounceTimer.current = setTimeout(() => void runPushLoop(), 250);
+    syncDebounceTimer.current = setTimeout(() => {
+      clickWindowStartRef.current = null;
+      void runPushLoop();
+    }, delay);
     return () => {
       if (syncDebounceTimer.current) clearTimeout(syncDebounceTimer.current);
     };
   }, [folders, bookmarks, settings, isLoaded, user, persistSyncMeta, runPushLoop]);
+
+  // Legacy base64 wallpapers: once logged in, upload them to the server
+  // and swap settings to short URLs so sync payloads stay small. Guests
+  // keep wallpapers locally. Failures leave data URLs in place (the sync
+  // endpoint also migrates server-side as a backstop).
+  useEffect(() => {
+    if (!isLoaded || !user || wallpaperMigratingRef.current) return;
+    const dataUrls = collectDataUrlWallpapers(settings);
+    if (dataUrls.length === 0) return;
+    wallpaperMigratingRef.current = true;
+    (async () => {
+      const mapping = new Map<string, string>();
+      for (const dataUrl of dataUrls) {
+        try {
+          const res = await fetch("/api/wallpapers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (typeof data.url === "string") mapping.set(dataUrl, data.url);
+          }
+        } catch {}
+      }
+      if (mapping.size > 0) {
+        setSettings((prev) => replaceWallpapers(prev, mapping));
+      }
+      wallpaperMigratingRef.current = false;
+    })();
+  }, [isLoaded, user, settings]);
 
   // Best-effort flush before page closes; dirty flag stays until server confirms.
   useEffect(() => {
@@ -560,7 +612,7 @@ export function useBookmarkStore() {
     };
     window.addEventListener("focus", handleActive);
     document.addEventListener("visibilitychange", handleActive);
-    const interval = setInterval(checkCloudVersionAndSync, 4000);
+    const interval = setInterval(checkCloudVersionAndSync, 15000);
     return () => {
       window.removeEventListener("focus", handleActive);
       document.removeEventListener("visibilitychange", handleActive);
@@ -680,14 +732,37 @@ export function useBookmarkStore() {
     setBookmarks((prev) =>
       prev.map((b) =>
         b.id === id
-          ? { ...b, clickCount: (b.clickCount || 0) + 1, lastClickedAt: now, updatedAt: now }
+          ? {
+              ...b,
+              clickCount: (b.clickCount || 0) + 1,
+              lastClickedAt: now,
+              // Opening it proves it is alive: clear any dead mark so a
+              // misjudged bookmark recovers the moment it is used.
+              ...(b.linkStatus === "dead"
+                ? { linkStatus: "ok" as const, linkCheckedAt: now }
+                : {}),
+              updatedAt: now,
+            }
           : b
       )
     );
   }, []);
 
-  // Dead-link check results: only definitive ok/dead verdicts are stored;
-  // "unknown" just refreshes the checked time, keeping any prior verdict.
+  // Manual recovery for a bookmark marked dead.
+  const markBookmarkAlive = useCallback((id: string) => {
+    const now = Date.now();
+    setBookmarks((prev) =>
+      prev.map((b) =>
+        b.id === id && b.linkStatus === "dead"
+          ? { ...b, linkStatus: "ok" as const, linkCheckedAt: now, updatedAt: now }
+          : b
+      )
+    );
+  }, []);
+
+  // Dead-link check results always overwrite the previous state:
+  // ok/unknown clear an old dead mark, only a fresh definitive
+  // 404/410 keeps a bookmark greyed out.
   const applyLinkCheck = useCallback(
     (results: { id: string; verdict: "ok" | "dead" | "unknown" }[], checkedAt: number) => {
       const byId = new Map(results.map((r) => [r.id, r.verdict]));
@@ -697,7 +772,7 @@ export function useBookmarkStore() {
           if (!verdict) return b;
           return {
             ...b,
-            linkStatus: verdict === "unknown" ? b.linkStatus : verdict,
+            linkStatus: applyLinkVerdict(verdict),
             linkCheckedAt: checkedAt,
             updatedAt: checkedAt,
           };
@@ -1057,6 +1132,7 @@ export function useBookmarkStore() {
     togglePin,
     recordVisit,
     applyLinkCheck,
+    markBookmarkAlive,
     reorderBookmarks,
     moveBookmarkToFolder,
     batchDeleteBookmarks,

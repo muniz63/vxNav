@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ssrfError } from "@/lib/ssrf";
-import { classifyLinkStatus, LinkVerdict } from "@/lib/linkCheck";
+import { needsGetRecheck, resolveLinkVerdict, LinkVerdict } from "@/lib/linkCheck";
 import { checkRateLimit, recordRateLimitHit, clientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
@@ -63,12 +63,19 @@ async function checkOne(item: CheckItem): Promise<CheckResult> {
   } catch {
     return { id: item.id, verdict: "unknown", status: null };
   }
-  let status = await probe(url, "HEAD");
-  // Some servers reject HEAD; retry once with GET before judging.
-  if (status === null || status === 405 || status === 501) {
-    status = (await probe(url, "GET")) ?? status;
+  const headStatus = await probe(url, "HEAD");
+  // HEAD alone is not proof of death: CDNs/WAFs often 404 or drop HEAD
+  // for pages that open fine. Recheck with GET whenever HEAD is not
+  // clearly alive; dead requires GET to also return 404/410.
+  let getStatus: number | null | undefined;
+  if (needsGetRecheck(headStatus)) {
+    getStatus = await probe(url, "GET");
   }
-  return { id: item.id, verdict: classifyLinkStatus(status), status };
+  return {
+    id: item.id,
+    verdict: resolveLinkVerdict(headStatus, getStatus),
+    status: getStatus ?? headStatus,
+  };
 }
 
 export async function POST(request: NextRequest) {

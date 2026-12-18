@@ -3,7 +3,6 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { Folder, SortOption } from "@/types";
 import { Layers, Plus, FolderPlus, Edit2, Pin, ArrowUpDown, Clock, Flame, Check, Sparkles, LayoutGrid, CheckSquare, ChevronDown } from "lucide-react";
-import { motion } from "motion/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -262,22 +261,18 @@ export function FolderNav({
   }, [isExpanded]);
 
   const tabBase =
-    "relative z-10 flex items-center gap-2 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap text-shadow-contrast select-none cursor-pointer";
+    "relative z-10 flex min-h-10 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold transition-colors whitespace-nowrap text-shadow-contrast select-none cursor-pointer";
   const tabActive = "text-white font-semibold";
   const tabInactive =
     "text-zinc-700 dark:text-zinc-200 hover:text-black dark:hover:text-white font-semibold";
-  const badgeActive = "bg-white/25 text-white font-bold";
-  const badgeInactive = "bg-zinc-200/80 dark:bg-white/15 text-zinc-800 dark:text-zinc-200 font-bold";
+  const badgeActive = "bg-white/20 text-white";
+  const badgeInactive = "bg-black/[0.06] dark:bg-white/10 text-zinc-500 dark:text-zinc-400";
 
   return (
     <div className="flex items-start justify-between gap-3 py-1">
       {/* Category Tabs Wrapper: Capsule Container with embedded Dropdown button */}
       <div className="flex-1 min-w-0">
-        <motion.div
-          layout
-          transition={{
-            layout: { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
-          }}
+        <div
           className={`w-full relative flex bg-[var(--glass-nav-bg)] border border-white/50 dark:border-white/10 backdrop-blur-md shadow-sm ${
             isExpanded
               ? "flex-wrap rounded-2xl sm:rounded-3xl p-1.5 gap-y-1.5"
@@ -287,34 +282,27 @@ export function FolderNav({
           {/* Scrollable / Multi-line Tabs Area */}
           <div
             ref={containerRef}
-            className={`relative flex items-center gap-1.5 ${
+            className={`relative flex items-center gap-0.5 ${
               isExpanded
                 ? "flex-1 min-w-0 flex-wrap"
                 : "flex-1 min-w-0 flex-nowrap overflow-x-auto noScrollbar"
             }`}
           >
             {/* Animated sliding indicator */}
-            <motion.div
-              layout
-              className="absolute rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 shadow-[0_0_15px_rgba(139,92,246,0.35)] pointer-events-none"
-              animate={{
+            <div
+              aria-hidden="true"
+              className="absolute rounded-full bg-violet-600 pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+              style={{
                 left: indicatorStyle.left,
                 top: indicatorStyle.top,
                 width: indicatorStyle.width,
                 height: indicatorStyle.height,
                 opacity: indicatorStyle.visible ? 1 : 0,
               }}
-              transition={{
-                type: "spring",
-                stiffness: 420,
-                damping: 34,
-              }}
             />
 
             {/* All Bookmarks Tab */}
-            <motion.button
-              layout
-              transition={{ layout: { duration: 0.28, ease: [0.16, 1, 0.3, 1] } }}
+            <button
               type="button"
               data-folder-id="all"
               onClick={() => onSelectFolder("all")}
@@ -323,19 +311,17 @@ export function FolderNav({
               <Layers className="h-4 w-4" />
               <span>全部</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-mono ${
+                className={`rounded-full px-1.5 py-px text-[11px] leading-4 font-mono tabular-nums ${
                   activeFolderId === "all" ? badgeActive : badgeInactive
                 }`}
               >
                 {totalCount}
               </span>
-            </motion.button>
+            </button>
 
             {/* Pinned Tab */}
             {pinnedCount > 0 && (
-              <motion.button
-                layout
-                transition={{ layout: { duration: 0.28, ease: [0.16, 1, 0.3, 1] } }}
+              <button
                 type="button"
                 data-folder-id="pinned"
                 onClick={() => onSelectFolder("pinned")}
@@ -344,13 +330,13 @@ export function FolderNav({
                 <Pin className="h-3.5 w-3.5" />
                 <span>置顶</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-mono ${
+                  className={`rounded-full px-1.5 py-px text-[11px] leading-4 font-mono tabular-nums ${
                     activeFolderId === "pinned" ? badgeActive : badgeInactive
                   }`}
                 >
                   {pinnedCount}
                 </span>
-              </motion.button>
+              </button>
             )}
 
             {/* User Folders */}
@@ -360,9 +346,7 @@ export function FolderNav({
               const count = folderCounts[folder.id] || 0;
 
               return (
-                <motion.div
-                  layout
-                  transition={{ layout: { duration: 0.28, ease: [0.16, 1, 0.3, 1] } }}
+                <div
                   key={folder.id}
                   className="relative group/folder flex items-center"
                 >
@@ -397,7 +381,7 @@ export function FolderNav({
                   >
                     <span>{folder.name}</span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-mono ${
+                      className={`rounded-full px-1.5 py-px text-[11px] leading-4 font-mono tabular-nums ${
                         isActive ? badgeActive : badgeInactive
                       }`}
                     >
@@ -413,13 +397,13 @@ export function FolderNav({
                         e.stopPropagation();
                         onOpenEditFolder(folder);
                       }}
-                      className="opacity-0 group-hover/folder:opacity-100 transition-opacity ml-[-24px] mr-2 z-20 rounded-full p-1 bg-zinc-200/90 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-black dark:hover:text-white cursor-pointer"
+                      className="flex h-10 w-10 items-center justify-center opacity-0 group-hover/folder:opacity-100 focus-visible:opacity-100 transition-opacity ml-[-28px] mr-1 z-20 rounded-full bg-zinc-200/90 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-black dark:hover:text-white cursor-pointer"
                       title={`编辑分类: ${folder.name}`}
                     >
                       <Edit2 className="h-3 w-3" />
                     </button>
                   )}
-                </motion.div>
+                </div>
               );
             })}
           </div>
@@ -435,7 +419,7 @@ export function FolderNav({
             <button
               type="button"
               onClick={handleToggleExpand}
-              className={`relative z-20 flex h-7 w-7 items-center justify-center rounded-full transition-all active:scale-90 cursor-pointer ${
+              className={`relative z-20 flex h-10 w-10 items-center justify-center rounded-full transition-all active:scale-90 cursor-pointer ${
                 isExpanded
                   ? "bg-violet-500/20 text-violet-700 dark:text-violet-300 shadow-sm"
                   : "text-zinc-600 dark:text-zinc-300 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
@@ -462,7 +446,7 @@ export function FolderNav({
               )}
             </button>
           </div>
-        </motion.div>
+        </div>
       </div>
 
       {/* Right Action Buttons */}
@@ -472,7 +456,7 @@ export function FolderNav({
           <button
             type="button"
             onClick={onOpenAddBookmark}
-            className="flex items-center gap-1.5 rounded-full border border-white/60 dark:border-white/10 bg-[var(--glass-nav-bg)] px-4 py-1.5 text-xs sm:text-sm font-semibold text-zinc-800 dark:text-white hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-400/40 backdrop-blur-md transition-all shadow-sm active:scale-95 text-shadow-contrast cursor-pointer"
+            className="flex min-h-10 items-center gap-1.5 rounded-full border border-white/60 dark:border-white/10 bg-[var(--glass-nav-bg)] px-4 text-[13px] font-semibold text-zinc-800 dark:text-white hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-400/40 backdrop-blur-md transition-all shadow-sm  text-shadow-contrast cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>添加网址</span>
@@ -484,9 +468,9 @@ export function FolderNav({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className={`relative flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md shadow-sm transition-all active:scale-95 cursor-pointer ${
+              className={`relative flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md shadow-sm transition-all  cursor-pointer ${
                 isBatchMode
-                  ? "border-violet-600 bg-violet-600 text-white shadow-[0_2px_12px_rgba(139,92,246,0.35)]"
+                  ? "border-violet-600 bg-violet-600 text-white shadow-sm"
                   : sortBy !== "default"
                   ? "border-violet-500/50 bg-violet-500/15 text-violet-700 dark:text-violet-300"
                   : "border-white/60 dark:border-white/10 bg-[var(--glass-nav-bg)] text-zinc-700 dark:text-zinc-300 hover:text-violet-600 dark:hover:text-violet-400 hover:border-violet-400/40"
@@ -506,7 +490,7 @@ export function FolderNav({
 
           <DropdownMenuContent align="end" className="w-52 p-1.5">
             {/* Quick Actions */}
-            <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500">
+            <div className="px-2 py-1 text-xs font-semibold text-zinc-400 dark:text-zinc-500">
               快捷操作
             </div>
 
@@ -528,7 +512,7 @@ export function FolderNav({
                   <span>{isBatchMode ? "退出批量管理" : "批量管理"}</span>
                 </div>
                 {isBatchMode && (
-                  <span className="rounded-full bg-violet-600 text-white text-[10px] font-bold px-1.5 py-0.5 leading-none">
+                  <span className="rounded-full bg-violet-600 text-white text-xs font-bold px-1.5 py-0.5 leading-none">
                     进行中
                   </span>
                 )}
@@ -538,7 +522,7 @@ export function FolderNav({
             <DropdownMenuSeparator className="my-1.5" />
 
             {/* Sort Section */}
-            <div className="px-2 py-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 flex items-center justify-between">
+            <div className="px-2 py-1 text-xs font-semibold text-zinc-400 dark:text-zinc-500 flex items-center justify-between">
               <span>排序方式</span>
               <ArrowUpDown className="h-3 w-3" />
             </div>

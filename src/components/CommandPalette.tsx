@@ -106,7 +106,7 @@ export function CommandPalette({
             aria-activedescendant={`command-palette-item-${activeIndex}`}
             className="w-full bg-transparent text-[15px] text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-white dark:placeholder:text-zinc-500"
           />
-          <kbd className="shrink-0 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+          <kbd className="shrink-0 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
             ESC
           </kbd>
         </div>
@@ -157,7 +157,7 @@ export function CommandPalette({
                 </span>
               </span>
               {folderNameOf(bm) && (
-                <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
+                <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-xs text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
                   {folderNameOf(bm)}
                 </span>
               )}
@@ -182,7 +182,7 @@ export function CommandPalette({
             <span className="flex-1 text-sm font-medium text-zinc-900 dark:text-white">
               添加新书签
             </span>
-            <kbd className="shrink-0 text-[11px] text-zinc-400">Ctrl+Shift+K</kbd>
+            <kbd className="shrink-0 text-xs text-zinc-400">Ctrl+Shift+K</kbd>
           </button>
         </div>
       </DialogContent>

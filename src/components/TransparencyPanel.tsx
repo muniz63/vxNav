@@ -201,7 +201,7 @@ export function TransparencyPanel({
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: 40, scale: 0.95 }}
           transition={{ type: "spring", stiffness: 420, damping: 30 }}
-          className="fixed right-4 sm:right-7 top-20 z-50 w-[320px] sm:w-[350px] max-w-[calc(100vw-32px)] rounded-3xl border border-white/70 dark:border-white/15 bg-[var(--glass-modal-bg)] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3),0_0_30px_rgba(139,92,246,0.15)] backdrop-blur-2xl p-4 sm:p-5 select-none text-[var(--foreground)]"
+          className="fixed right-4 sm:right-7 top-20 z-50 w-[320px] sm:w-[350px] max-w-[calc(100vw-32px)] rounded-3xl border border-white/70 dark:border-white/15 bg-[var(--glass-modal-bg)] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3),0_0_30px_rgba(139,92,246,0.15)] backdrop-blur-lg p-4 sm:p-5 select-none text-[var(--foreground)]"
           style={{ touchAction: "none" }}
         >
           {/* Draggable Header */}
@@ -219,7 +219,7 @@ export function TransparencyPanel({
                   <span>实时透明度调节</span>
                   <GripHorizontal className="h-3 w-3 text-zinc-400 opacity-60" />
                 </h3>
-                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
                   可拖动窗口 · 边调节边看页面变化
                 </p>
               </div>

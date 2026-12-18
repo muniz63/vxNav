@@ -2,6 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { Bookmark, Folder, Settings } from "@/types";
+import { normalizeWallpaperSettings } from "@/lib/wallpaper";
+import { migrateSettingsWallpapers } from "@/lib/wallpaperStore";
+
+// Legacy settings may carry base64 wallpapers inline; move them to server
+// files so sync payloads stay small. Persist the migrated settings without
+// a version bump — clients converge via the normal merge/push path.
+function migrateStoredSettings(userId: string, settings: Settings): Settings {
+  const migrated = normalizeWallpaperSettings(migrateSettingsWallpapers(settings));
+  if (JSON.stringify(migrated) !== JSON.stringify(settings)) {
+    try {
+      db.prepare(`UPDATE user_data SET settings = ? WHERE user_id = ?`).run(
+        JSON.stringify(migrated),
+        userId
+      );
+    } catch (e) {
+      console.warn("Failed to persist migrated wallpaper settings:", e);
+    }
+  }
+  return migrated;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,7 +33,7 @@ export async function GET(req: NextRequest) {
       // Check if primary admin data exists
       const adminData = db
         .prepare(
-          `SELECT ud.folders, ud.bookmarks, ud.settings, ud.version, ud.updated_at 
+          `SELECT ud.user_id, ud.folders, ud.bookmarks, ud.settings, ud.version, ud.updated_at 
            FROM users u 
            JOIN user_data ud ON u.id = ud.user_id 
            ORDER BY u.created_at ASC 
@@ -21,6 +41,7 @@ export async function GET(req: NextRequest) {
         )
         .get() as
         | {
+            user_id: string;
             folders: string;
             bookmarks: string;
             settings: string;
@@ -55,6 +76,8 @@ export async function GET(req: NextRequest) {
       } catch {
         adminSettings = {} as Settings;
       }
+
+      adminSettings = migrateStoredSettings(adminData.user_id, adminSettings);
 
       let adminFolders: Folder[] = [];
       let adminBookmarks: Bookmark[] = [];
@@ -115,7 +138,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       folders: JSON.parse(row.folders || "[]") as Folder[],
       bookmarks: JSON.parse(row.bookmarks || "[]") as Bookmark[],
-      settings: JSON.parse(row.settings || "{}") as Settings,
+      settings: migrateStoredSettings(
+        user.id,
+        JSON.parse(row.settings || "{}") as Settings
+      ),
       version: row.version,
       updated_at: row.updated_at,
     });
@@ -141,7 +167,12 @@ export async function POST(req: NextRequest) {
 
     const foldersJson = JSON.stringify(Array.isArray(folders) ? folders : []);
     const bookmarksJson = JSON.stringify(Array.isArray(bookmarks) ? bookmarks : []);
-    const settingsJson = JSON.stringify(settings || {});
+    // Base64 wallpapers from old clients become server files here, so the
+    // stored (and re-synced) settings only ever carry short URLs.
+    const migratedSettings = normalizeWallpaperSettings(
+      migrateSettingsWallpapers((settings || {}) as Settings)
+    );
+    const settingsJson = JSON.stringify(migratedSettings);
     const now = Date.now();
 
     type Row = {
@@ -198,7 +229,7 @@ export async function POST(req: NextRequest) {
           error: "版本冲突，请合并后重试",
           folders: row ? JSON.parse(row.folders || "[]") : [],
           bookmarks: row ? JSON.parse(row.bookmarks || "[]") : [],
-          settings: row ? JSON.parse(row.settings || "{}") : {},
+          settings: row ? migrateStoredSettings(user.id, JSON.parse(row.settings || "{}") as Settings) : {},
           version: row?.version ?? 0,
           updated_at: row?.updated_at ?? 0,
         },

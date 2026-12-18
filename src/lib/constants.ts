@@ -55,4 +55,5 @@ export const DEFAULT_SETTINGS: Settings = {
   modalOpacity: 0.85,
   customWallpapers: [],
   showFrequent: true,
+  density: "comfortable",
 };

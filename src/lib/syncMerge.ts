@@ -1,4 +1,5 @@
 import type { Bookmark, Folder, Settings } from "@/types";
+import { normalizeWallpaperSettings } from "./wallpaper.ts";
 
 export interface SyncData {
   folders: Folder[];
@@ -64,6 +65,44 @@ export function mergeSyncData(base: SyncData, local: SyncData, cloud: SyncData):
   return {
     folders: mergeById(base.folders, local.folders, cloud.folders),
     bookmarks: mergeById(base.bookmarks, local.bookmarks, cloud.bookmarks),
-    settings: same(base.settings, local.settings) ? cloud.settings : local.settings,
+    // Settings merge whole-object (local wins when changed); wallpaper
+    // list is deduped/capped either way. Legacy base64 vs migrated URL
+    // formats converge server-side on the next push.
+    settings: normalizeWallpaperSettings(
+      same(base.settings, local.settings) ? cloud.settings : local.settings
+    ),
   };
 }
+
+// True when the only difference vs the previous snapshot is visit
+// counters (clickCount/lastClickedAt/updatedAt) — such changes can wait
+// and merge into one sync instead of pushing the whole package per click.
+export function isClickOnlyChange(prev: SyncData | null, data: SyncData): boolean {
+  if (!prev) return false;
+  if (prev.folders !== data.folders || prev.settings !== data.settings) return false;
+  if (prev.bookmarks === data.bookmarks) return false;
+  if (prev.bookmarks.length !== data.bookmarks.length) return false;
+  let changed = false;
+  for (let i = 0; i < data.bookmarks.length; i++) {
+    const a = prev.bookmarks[i];
+    const b = data.bookmarks[i];
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.folderId !== b.folderId ||
+      a.title !== b.title ||
+      a.url !== b.url ||
+      a.description !== b.description ||
+      a.icon !== b.icon ||
+      a.pinned !== b.pinned ||
+      a.createdAt !== b.createdAt ||
+      a.linkStatus !== b.linkStatus ||
+      a.linkCheckedAt !== b.linkCheckedAt
+    ) {
+      return false;
+    }
+    changed = true;
+  }
+  return changed;
+}
+

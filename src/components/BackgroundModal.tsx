@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Settings } from "@/types";
 import { WALLPAPER_PRESETS, DEFAULT_SETTINGS } from "@/lib/constants";
+import { MAX_CUSTOM_WALLPAPERS, isServerWallpaperUrl } from "@/lib/wallpaper";
 import { Slider } from "@/components/ui/slider";
 import {
   Image as ImageIcon,
@@ -34,6 +35,7 @@ interface BackgroundModalProps {
   settings: Settings;
   onUpdateSettings: (settings: Partial<Settings>) => void;
   onOpenTransparencyPanel?: () => void;
+  isGuest?: boolean;
 }
 
 // Client-side image compression to prevent exceeding localStorage quota
@@ -90,6 +92,7 @@ export function BackgroundModal({
   settings,
   onUpdateSettings,
   onOpenTransparencyPanel,
+  isGuest,
 }: BackgroundModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -120,13 +123,30 @@ export function BackgroundModal({
     try {
       setIsUploading(true);
       const compressedDataUrl = await compressImage(file);
+      // Logged in: store the file on the server, settings keep only its
+      // URL. Guests (and upload failures) keep the local data URL; the
+      // login-time migration moves it to the server later.
+      let wallpaperValue = compressedDataUrl;
+      if (!isGuest) {
+        try {
+          const res = await fetch("/api/wallpapers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dataUrl: compressedDataUrl }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (typeof data.url === "string") wallpaperValue = data.url;
+          }
+        } catch {}
+      }
       const currentList = settings.customWallpapers || [];
       const updatedList = [
-        compressedDataUrl,
-        ...currentList.filter((item) => item !== compressedDataUrl),
-      ];
+        wallpaperValue,
+        ...currentList.filter((item) => item !== wallpaperValue),
+      ].slice(0, MAX_CUSTOM_WALLPAPERS);
       onUpdateSettings({
-        backgroundImage: compressedDataUrl,
+        backgroundImage: wallpaperValue,
         customWallpapers: updatedList,
       });
     } catch (err) {
@@ -144,7 +164,10 @@ export function BackgroundModal({
     const trimmed = customUrlInput.trim();
     if (!trimmed) return;
     const currentList = settings.customWallpapers || [];
-    const updatedList = [trimmed, ...currentList.filter((item) => item !== trimmed)];
+    const updatedList = [trimmed, ...currentList.filter((item) => item !== trimmed)].slice(
+      0,
+      MAX_CUSTOM_WALLPAPERS
+    );
     onUpdateSettings({
       backgroundImage: trimmed,
       customWallpapers: updatedList,
@@ -161,6 +184,14 @@ export function BackgroundModal({
       updates.backgroundImage = updatedList[0] || DEFAULT_SETTINGS.backgroundImage;
     }
     onUpdateSettings(updates);
+    // Clean up the server file once the settings sync has landed; the
+    // server refuses while any settings still reference it.
+    if (!isGuest && isServerWallpaperUrl(urlToDelete)) {
+      const file = urlToDelete.slice("/api/wallpapers/".length);
+      setTimeout(() => {
+        fetch(`/api/wallpapers/${file}`, { method: "DELETE" }).catch(() => {});
+      }, 3000);
+    }
   };
 
   const handleReset = () => {
@@ -224,7 +255,7 @@ export function BackgroundModal({
                       <div className="h-full w-full bg-gradient-to-br from-zinc-200 to-zinc-400 dark:from-zinc-900 dark:to-black" />
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex items-end p-2">
-                      <span className="text-[11px] font-medium text-white truncate">
+                      <span className="text-xs font-medium text-white truncate">
                         {preset.name}
                       </span>
                     </div>
@@ -244,7 +275,7 @@ export function BackgroundModal({
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                 <span>自定义壁纸</span>
-                <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">
+                <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">
                   (已保存 {savedCustomWallpapers.length} 张)
                 </span>
               </label>
@@ -317,7 +348,7 @@ export function BackgroundModal({
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex items-end justify-between p-2">
-                        <span className="text-[11px] font-medium text-white truncate max-w-[70px]">
+                        <span className="text-xs font-medium text-white truncate max-w-[70px]">
                           自定义 {index + 1}
                         </span>
                       </div>
@@ -345,7 +376,7 @@ export function BackgroundModal({
             ) : (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 <span>暂无已保存的自定义壁纸</span>
-                <span className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-0.5">
+                <span className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
                   点击上方「上传本地图片」或输入链接，壁纸将自动保存在此处随时复用
                 </span>
               </div>
@@ -403,7 +434,7 @@ export function BackgroundModal({
                 <button
                   type="button"
                   onClick={onOpenTransparencyPanel}
-                  className="flex items-center gap-1 text-[11px] font-semibold text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  className="flex items-center gap-1 text-xs font-semibold text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
                   title="关闭当前遮罩弹窗，在屏幕右侧悬浮实时无遮挡预览调节"
                 >
                   <ExternalLink className="h-3 w-3" />

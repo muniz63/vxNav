@@ -136,15 +136,15 @@ textarea::placeholder {
 /* Frosted glassmorphism utility */
 .obsidian-glass {
   background: var(--glass-bg);
-  backdrop-filter: blur(20px) saturate(1.8);
-  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
   border: 1px solid var(--glass-border);
 }
 
 .obsidian-glass-card {
   background: linear-gradient(135deg, var(--glass-card-bg) 0%, var(--glass-card-bg-end) 100%);
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
   border: 1px solid var(--glass-card-border);
   box-shadow: 0 4px 20px -2px var(--glass-card-shadow);
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -152,8 +152,8 @@ textarea::placeholder {
 
 .obsidian-glass-card:hover {
   border-color: var(--glass-card-hover-border);
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px -4px var(--glass-card-shadow), 0 0 20px -2px var(--glass-card-hover-shadow);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -6px var(--glass-card-shadow);
 }
 
 /* iOS/macOS Wallpaper Adaptive Text Shadow Utility */
@@ -168,4 +168,37 @@ textarea::placeholder {
 .noScrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* One-shot card entrance (replaces per-card scroll-linked springs). */
+@keyframes card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.card-enter {
+  animation: card-enter 0.3s ease-out;
+}
+/* Unified keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Compact density: shorter cards, more per screen */
+[data-density="compact"] .card-grid { gap: 0.625rem; }
+[data-density="compact"] .bookmark-card { padding: 0.625rem 0.75rem; border-radius: 1rem; }
+[data-density="compact"] .card-icon { height: 2rem; width: 2rem; border-radius: 0.625rem; }
+[data-density="compact"] .card-desc { display: none; }
+[data-density="compact"] .card-footer { margin-top: 0.5rem; }
+
+/* Reduced motion: no displacement/scale, opacity only */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .card-enter { animation: none; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .obsidian-glass-card:hover { transform: none; }
 }
