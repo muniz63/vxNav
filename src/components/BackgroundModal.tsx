@@ -13,6 +13,7 @@ import { Settings } from "@/types";
 import { WALLPAPER_PRESETS, DEFAULT_SETTINGS } from "@/lib/constants";
 import { MAX_CUSTOM_WALLPAPERS, isServerWallpaperUrl } from "@/lib/wallpaper";
 import { Slider } from "@/components/ui/slider";
+import ElasticSwitch from "@/components/ui/elastic-switch";
 import {
   Image as ImageIcon,
   Upload,
@@ -509,11 +510,23 @@ export function BackgroundModal({
                 <Sparkles className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
                 <span className="text-xs text-zinc-800 dark:text-zinc-200 font-medium">鼠标点击动效</span>
               </div>
-              <input
-                type="checkbox"
+              <ElasticSwitch
+                label="鼠标点击动效"
                 checked={settings.clickSparkEnabled}
-                onChange={(e) => onUpdateSettings({ clickSparkEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-violet-600 focus:ring-violet-500"
+                onChange={(checked) => onUpdateSettings({ clickSparkEnabled: checked })}
+              />
+            </div>
+
+            {/* Liquid Glass Switch */}
+            <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
+                <span className="text-xs text-zinc-800 dark:text-zinc-200 font-medium">液态玻璃搜索框</span>
+              </div>
+              <ElasticSwitch
+                label="液态玻璃搜索框"
+                checked={settings.liquidGlass !== false}
+                onChange={(checked) => onUpdateSettings({ liquidGlass: checked })}
               />
             </div>
           </div>

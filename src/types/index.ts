@@ -36,6 +36,7 @@ export interface Settings {
   customWallpapers?: string[]; // Saved custom uploaded wallpapers
   showFrequent?: boolean; // Smart 常用 section (default on)
   density?: "comfortable" | "compact"; // Card density (default comfortable)
+  liquidGlass?: boolean; // Liquid-glass search bar (default on, batch 4)
 }
 
 export interface MetadataResponse {

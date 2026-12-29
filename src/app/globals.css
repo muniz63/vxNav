@@ -202,3 +202,33 @@ textarea::placeholder {
   }
   .obsidian-glass-card:hover { transform: none; }
 }
+
+/* Liquid glass search bar: the library's inner .glass is inline-flex
+   shrink-to-fit with a heavy drop shadow; force it to fill the reserved
+   pill box so toggling the effect never changes layout. */
+.liquid-glass-search .glass {
+  display: flex !important;
+  width: 100%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+}
+.liquid-glass-search .glass > div {
+  width: 100%;
+}
+
+/* Search pill input must blend into the pill: the global :focus-visible
+   ring above is unlayered and later than Tailwind utilities, so it
+   overrode the input's outline-none and drew a purple rectangle over
+   the glass. Focus feedback lives on the pill itself (focus-within
+   border + soft halo in Header.tsx), never on the input box. */
+.search-pill .search-pill-input,
+.search-pill .search-pill-input:focus,
+.search-pill .search-pill-input:focus-visible {
+  background: transparent !important;
+  border: none;
+  box-shadow: none;
+  outline: none !important;
+}
+.search-pill .search-pill-input:-webkit-autofill {
+  -webkit-text-fill-color: currentColor;
+  transition: background-color 9999s ease-in-out 0s;
+}

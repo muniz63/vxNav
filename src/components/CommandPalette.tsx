@@ -91,6 +91,7 @@ export function CommandPalette({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="top-[16%] max-w-xl translate-y-0 gap-0 overflow-hidden p-2 [&>button]:hidden">
         <DialogTitle className="sr-only">搜索书签</DialogTitle>
+        <div>
         <div className="flex items-center gap-2.5 px-3 py-2">
           <Search className="h-4.5 w-4.5 shrink-0 text-zinc-400" />
           <input
@@ -184,6 +185,7 @@ export function CommandPalette({
             </span>
             <kbd className="shrink-0 text-xs text-zinc-400">Ctrl+Shift+K</kbd>
           </button>
+        </div>
         </div>
       </DialogContent>
     </Dialog>

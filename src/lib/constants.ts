@@ -56,4 +56,5 @@ export const DEFAULT_SETTINGS: Settings = {
   customWallpapers: [],
   showFrequent: true,
   density: "comfortable",
+  liquidGlass: true,
 };

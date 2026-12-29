@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useId } from "react";
 import { Bookmark, Folder } from "@/types";
 import {
   MoreVertical,
@@ -22,6 +22,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { stripEmojis } from "@/lib/utils";
+import * as m from "motion/react-m";
+import { useReducedMotion } from "motion/react";
+import { noMotionTransition } from "@/lib/motion";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 interface BookmarkCardProps {
   bookmark: Bookmark;
@@ -33,14 +38,11 @@ interface BookmarkCardProps {
   onRestore?: (id: string) => void;
   isGuest?: boolean;
   draggable?: boolean;
-  onDragStart?: (e: React.DragEvent, id: string) => void;
-  onDragEnd?: (e: React.DragEvent) => void;
-  onDragOver?: (e: React.DragEvent) => void;
-  onDragEnter?: (e: React.DragEvent, id: string) => void;
-  onDragLeave?: (e: React.DragEvent) => void;
-  onDrop?: (e: React.DragEvent, id: string) => void;
-  isDragging?: boolean;
-  isDragOver?: boolean;
+  /** Unique sortable id (section-prefixed: same bookmark can appear in
+   *  several sections at once, dnd-kit ids must be unique per context). */
+  dndId?: string;
+  /** Rendered inside DragOverlay: no sortable registration, lifted look. */
+  isOverlay?: boolean;
   isBatchMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (id: string) => void;
@@ -56,21 +58,15 @@ function BookmarkCardInner({
   onRestore,
   isGuest = false,
   draggable = true,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDragEnter,
-  onDragLeave,
-  onDrop,
-  isDragging = false,
-  isDragOver = false,
+  dndId,
+  isOverlay = false,
   isBatchMode = false,
   isSelected = false,
   onToggleSelect,
 }: BookmarkCardProps) {
+  const reduceMotion = useReducedMotion();
   const [imgError, setImgError] = useState(false);
   const [copied, setCopied] = useState(false);
-  const isDraggingRef = useRef(false);
 
   // Extract clean domain for display
   let domain = "";
@@ -83,38 +79,46 @@ function BookmarkCardInner({
   const cleanTitle = stripEmojis(bookmark.title) || domain || "网站链接";
   const cleanDescription = stripEmojis(bookmark.description || "");
 
-  const handleDragStartInternal = (e: React.DragEvent) => {
-    const target = e.target as HTMLElement;
-    if (target.closest("[data-no-card-click]")) {
-      e.preventDefault();
-      return;
+  const fallbackId = useId();
+  const dragDisabled = isOverlay || isGuest || isBatchMode || !draggable;
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: dndId ?? `static-${fallbackId}`, disabled: dragDisabled });
+
+  // Suppress the click that fires right after a drag ends (would open
+  // the bookmark the user just dropped).
+  const suppressClickRef = useRef(false);
+  useEffect(() => {
+    if (isDragging) {
+      suppressClickRef.current = true;
+    } else if (suppressClickRef.current) {
+      const t = setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 250);
+      return () => clearTimeout(t);
     }
-    isDraggingRef.current = true;
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", bookmark.id);
-    onDragStart?.(e, bookmark.id);
-  };
+  }, [isDragging]);
 
-  const handleDragEndInternal = (e: React.DragEvent) => {
-    setTimeout(() => {
-      isDraggingRef.current = false;
-    }, 150);
-    onDragEnd?.(e);
+  // PointerSensor handles mouse/pen; touch goes through TouchSensor
+  // (long-press) so page scrolling on cards is not hijacked. Drags must
+  // not start from menus/buttons marked data-no-card-click.
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "touch") return;
+    if ((e.target as HTMLElement).closest("[data-no-card-click]")) return;
+    listeners?.onPointerDown?.(e);
   };
-
-  const handleDragOverInternal = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    onDragOver?.(e);
-  };
-
-  const handleDropInternal = (e: React.DragEvent) => {
-    e.preventDefault();
-    onDrop?.(e, bookmark.id);
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if ((e.target as HTMLElement).closest("[data-no-card-click]")) return;
+    listeners?.onTouchStart?.(e);
   };
 
   const handleCardClick = (e: React.MouseEvent) => {
-    if (isDraggingRef.current) {
+    if (suppressClickRef.current) {
       return;
     }
     const target = e.target as HTMLElement;
@@ -138,30 +142,31 @@ function BookmarkCardInner({
 
   return (
     <div
-      draggable={!isGuest && !isBatchMode && draggable}
-      onDragStart={handleDragStartInternal}
-      onDragEnd={handleDragEndInternal}
-      onDragOver={handleDragOverInternal}
-      onDragEnter={(e) => onDragEnter?.(e, bookmark.id)}
-      onDragLeave={onDragLeave}
-      onDrop={handleDropInternal}
-      className={`relative rounded-2xl transition-[opacity,box-shadow] duration-200 ${
-        isDragging
-          ? "opacity-35 scale-95"
-          : isDragOver
-          ? "ring-2 ring-violet-500 scale-[1.02] shadow-sm"
-          : isSelected
-          ? "ring-2 ring-violet-600 dark:ring-violet-400 scale-[1.01] shadow-sm"
-          : ""
+      style={{
+        opacity: isDragging ? 0.35 : 1,
+        transform: `scale(${isOverlay ? 1.03 : isDragging ? 0.95 : isSelected ? 1.01 : 1})`,
+      }}
+      className={`relative rounded-2xl transition-shadow duration-200 ${
+        isSelected ? "ring-2 ring-violet-600 dark:ring-violet-400 shadow-sm" : ""
       }`}
     >
       <div
+        ref={setNodeRef}
+        {...attributes}
+        onPointerDown={dragDisabled ? undefined : handlePointerDown}
+        onTouchStart={dragDisabled ? undefined : handleTouchStart}
+        onKeyDown={dragDisabled ? undefined : (listeners?.onKeyDown as React.KeyboardEventHandler<HTMLDivElement> | undefined)}
+        style={{
+          transform: CSS.Translate.toString(transform),
+          transition,
+          touchAction: dragDisabled ? undefined : "manipulation",
+        }}
         onClick={handleCardClick}
-        className={`bookmark-card card-enter group relative flex flex-col justify-between overflow-hidden rounded-2xl border transition-[border-color,box-shadow,transform] duration-200 select-none ${isDragging ? "" : "hover:-translate-y-px"} ${
-          isDragging
+        className={`bookmark-card group relative flex flex-col justify-between overflow-hidden rounded-2xl border transition-[border-color,box-shadow,transform] duration-200 select-none ${isDragging || transform ? "" : "hover:-translate-y-px"} ${
+          isOverlay
+            ? "border-violet-400/60 bg-[var(--glass-card-bg)] shadow-2xl cursor-grabbing"
+            : isDragging
             ? "border-dashed border-violet-500 bg-violet-500/10 cursor-grabbing"
-            : isDragOver
-            ? "border-violet-500 bg-white/95 dark:bg-zinc-800/95"
             : isSelected
             ? "border-violet-500/80 bg-violet-500/[0.08] dark:bg-violet-500/[0.15] cursor-pointer"
             : isBatchMode
@@ -187,7 +192,20 @@ function BookmarkCardInner({
                   : "border-zinc-300 dark:border-zinc-600 bg-white/90 dark:bg-zinc-800/90 hover:border-violet-500"
               }`}
             >
-              {isSelected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+              {isSelected && (
+                <m.span
+                  initial={reduceMotion ? false : { scale: 0.4 }}
+                  animate={{ scale: 1 }}
+                  transition={
+                    reduceMotion
+                      ? noMotionTransition
+                      : { type: "spring", stiffness: 560, damping: 18 }
+                  }
+                  className="flex"
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                </m.span>
+              )}
             </div>
           </div>
         )}
@@ -296,17 +314,29 @@ function BookmarkCardInner({
                     <span>编辑</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleCopy}>
-                    {copied ? (
-                      <>
-                        <Check className="mr-2 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">已复制</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="mr-2 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-300" />
-                        <span>复制链接</span>
-                      </>
-                    )}
+                    <m.span
+                      key={copied ? "copied" : "copy"}
+                      initial={reduceMotion ? false : { scale: 0.6, rotate: copied ? -12 : 0 }}
+                      animate={{ scale: 1, rotate: 0 }}
+                      transition={
+                        reduceMotion
+                          ? noMotionTransition
+                          : { type: "spring", stiffness: 520, damping: 17 }
+                      }
+                      className="flex items-center"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="mr-2 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="mr-2 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-300" />
+                          <span>复制链接</span>
+                        </>
+                      )}
+                    </m.span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

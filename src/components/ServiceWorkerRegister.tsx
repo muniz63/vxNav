@@ -15,11 +15,31 @@ export default function ServiceWorkerRegister() {
       }
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    let registration: ServiceWorkerRegistration | undefined;
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then((reg) => {
+        registration = reg;
+        reg.update().catch(() => {});
+      })
       .catch(() => {});
-    return () =>
+    // Installed PWAs (esp. iOS) resume from memory without a navigation,
+    // so proactively check for a new worker when the app regains focus
+    // and hourly while open. A new worker skipWaiting+claims, which fires
+    // controllerchange above and reloads once into the fresh build.
+    const checkForUpdate = () => registration?.update().catch(() => {});
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") checkForUpdate();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", checkForUpdate);
+    const timer = window.setInterval(checkForUpdate, 60 * 60 * 1000);
+    return () => {
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", checkForUpdate);
+      window.clearInterval(timer);
+    };
   }, []);
   return null;
 }

@@ -10,6 +10,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { BookmarkPlus, Copy, Check, MousePointerClick, ShieldCheck, Puzzle } from "lucide-react";
+import * as m from "motion/react-m";
+import { useReducedMotion } from "motion/react";
 
 interface BookmarkletModalProps {
   open: boolean;
@@ -18,6 +20,7 @@ interface BookmarkletModalProps {
 
 export function BookmarkletModal({ open, onOpenChange }: BookmarkletModalProps) {
   const [copied, setCopied] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [origin, setOrigin] = useState("http://localhost:3000");
   const linkRef = useRef<HTMLAnchorElement>(null);
 
@@ -121,17 +124,29 @@ export function BookmarkletModal({ open, onOpenChange }: BookmarkletModalProps) 
               onClick={handleCopyCode}
               className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white/90 dark:bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 hover:text-black dark:hover:text-white transition-colors flex items-center gap-1 shrink-0 font-medium"
             >
-              {copied ? (
-                <>
-                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">已复制</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3" />
-                  <span>复制脚本</span>
-                </>
-              )}
+              <m.span
+                key={copied ? "copied" : "copy"}
+                initial={reduceMotion ? false : { scale: 0.6, rotate: copied ? -12 : 0 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={
+                  reduceMotion
+                    ? { duration: 0 }
+                    : { type: "spring", stiffness: 520, damping: 17 }
+                }
+                className="flex items-center gap-1"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">已复制</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>复制脚本</span>
+                  </>
+                )}
+              </m.span>
             </button>
           </div>
         </div>

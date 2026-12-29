@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, Suspense, lazy } from "react";
 import { SearchEngine, Settings } from "@/types";
 import { useTheme } from "next-themes";
 import {
@@ -37,6 +37,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import DashboardWidget from "@/components/DashboardWidget";
+
+// Liquid glass loads async (batch 4): keeps its displacement code out of
+// the first-screen bundle; the plain frosted pill shows until it arrives,
+// and stays as the permanent fallback on Safari/Firefox where the
+// refraction itself is not supported.
+const LiquidGlass = lazy(() => import("liquid-glass-react"));
 
 interface HeaderProps {
   searchQuery: string;
@@ -146,6 +152,88 @@ const SEARCH_ENGINES: { id: SearchEngine; name: string; url: string; icon: React
   { id: "github", name: "GitHub", url: "https://github.com/search?q=", icon: <GithubIcon /> },
 ];
 
+/** Search pill; `glass` renders it more translucent inside LiquidGlass. */
+function SearchPill({
+  glass = false,
+  searchQuery,
+  onSearchChange,
+  onSearchKeyDown,
+  onExecuteSearch,
+  searchInputRef,
+  currentEngine,
+  onSelectEngine,
+}: {
+  glass?: boolean;
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  onSearchKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onExecuteSearch: () => void;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+  currentEngine: (typeof SEARCH_ENGINES)[number];
+  onSelectEngine: (id: SearchEngine) => void;
+}) {
+  return (
+    <div
+      className={`search-pill relative flex w-full items-center rounded-full border shadow-sm transition-[border-color,box-shadow] focus-within:border-violet-500/60 focus-within:shadow-[0_0_0_3px_rgba(124,58,237,0.18)] h-11 ${
+        glass
+          ? "border-white/40 dark:border-white/20 bg-white/25 dark:bg-white/10"
+          : "border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-md"
+      }`}
+    >
+            {/* Search Engine Switcher */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex min-h-10 items-center gap-1 sm:gap-1.5 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer select-none text-zinc-800 dark:text-zinc-100"
+                  title="切换搜索引擎"
+                >
+                  {currentEngine.icon}
+                  <span className="font-semibold text-[13px] text-zinc-900 dark:text-zinc-100 hidden min-[400px]:inline">
+                    {currentEngine.name}
+                  </span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-36">
+                {SEARCH_ENGINES.map((engine) => (
+                  <DropdownMenuItem
+                    key={engine.id}
+                    onClick={() => onSelectEngine(engine.id)}
+                    className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-100 font-semibold cursor-pointer"
+                  >
+                    {engine.icon}
+                    <span>{engine.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Search Input */}
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={onSearchKeyDown}
+              placeholder="搜索内容或书签..."
+              className="search-pill-input flex-1 appearance-none border-none bg-transparent shadow-none py-1.5 px-2 text-[13px] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 outline-none focus:outline-none focus:ring-0 font-medium text-shadow-contrast min-w-0"
+            />
+
+            {/* Magnifier Search Button */}
+            <div className="pr-1.5 flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={onExecuteSearch}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100/90 hover:bg-violet-600 dark:bg-white/10 dark:hover:bg-violet-600 text-zinc-500 hover:text-white dark:text-zinc-400 dark:hover:text-white transition-all shadow-sm active:scale-95 cursor-pointer"
+                title="搜索"
+              >
+                <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </button>
+            </div>
+    </div>
+  );
+}
+
 export function Header({
   searchQuery,
   onSearchChange,
@@ -232,6 +320,18 @@ export function Header({
     e.target.value = "";
   };
 
+  const liquidGlassEnabled = settings.liquidGlass !== false;
+
+  const searchPillProps = {
+    searchQuery,
+    onSearchChange,
+    onSearchKeyDown: handleSearchKeyDown,
+    onExecuteSearch: handleExecuteSearch,
+    searchInputRef,
+    currentEngine,
+    onSelectEngine: (id: SearchEngine) => onUpdateSettings({ searchEngine: id }),
+  };
+
   const toggleTheme = () => {
     setTheme(theme === "dark" ? "light" : "dark");
   };
@@ -257,58 +357,38 @@ export function Header({
         <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3.5 min-w-0">
           {/* Global Search Bar - Refined Pill matching reference screenshot */}
           <div className="w-full max-w-xl min-w-0">
-            <div className="relative flex items-center rounded-full border border-white/70 dark:border-white/15 bg-[var(--glass-nav-bg)] backdrop-blur-md shadow-sm transition-colors focus-within:border-violet-500/60 h-11">
-              {/* Search Engine Switcher */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="flex min-h-10 items-center gap-1 sm:gap-1.5 pl-2.5 sm:pl-3.5 pr-1.5 sm:pr-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer select-none text-zinc-800 dark:text-zinc-100"
-                    title="切换搜索引擎"
+            {liquidGlassEnabled ? (
+              /* liquid-glass-react is built for floating elements: it renders
+                 several sibling layers offset by top/left 50% with a
+                 translate(-50%,-50%) transform. In normal flow those layers
+                 stack vertically, inflating the header and shifting the pill
+                 over the logo. Reserve the pill's exact box here and pin the
+                 glass absolutely inside it so layout never moves. */
+              <div className="liquid-glass-search relative h-11 w-full">
+                <Suspense fallback={<SearchPill {...searchPillProps} />}>
+                  <LiquidGlass
+                    displacementScale={48}
+                    blurAmount={0.08}
+                    saturation={145}
+                    aberrationIntensity={1.5}
+                    elasticity={0}
+                    cornerRadius={999}
+                    padding="0"
+                    overLight={theme !== "dark"}
+                    style={{
+                      position: "absolute",
+                      top: "50%",
+                      left: "50%",
+                      width: "100%",
+                    }}
                   >
-                    {currentEngine.icon}
-                    <span className="font-semibold text-[13px] text-zinc-900 dark:text-zinc-100 hidden min-[400px]:inline">
-                      {currentEngine.name}
-                    </span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-36">
-                  {SEARCH_ENGINES.map((engine) => (
-                    <DropdownMenuItem
-                      key={engine.id}
-                      onClick={() => onUpdateSettings({ searchEngine: engine.id })}
-                      className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-100 font-semibold cursor-pointer"
-                    >
-                      {engine.icon}
-                      <span>{engine.name}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              {/* Search Input */}
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                placeholder="搜索内容或书签..."
-                className="flex-1 bg-transparent py-1.5 px-2 text-[13px] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 dark:placeholder:text-zinc-400 outline-none font-medium text-shadow-contrast min-w-0"
-              />
-
-              {/* Magnifier Search Button */}
-              <div className="pr-1.5 flex items-center shrink-0">
-                <button
-                  type="button"
-                  onClick={handleExecuteSearch}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100/90 hover:bg-violet-600 dark:bg-white/10 dark:hover:bg-violet-600 text-zinc-500 hover:text-white dark:text-zinc-400 dark:hover:text-white transition-all shadow-sm active:scale-95 cursor-pointer"
-                  title="搜索"
-                >
-                  <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                </button>
+                    <SearchPill glass {...searchPillProps} />
+                  </LiquidGlass>
+                </Suspense>
               </div>
-            </div>
+            ) : (
+              <SearchPill {...searchPillProps} />
+            )}
           </div>
 
           {/* Date & Weather Widget - In header right next to search bar */}
@@ -382,6 +462,16 @@ export function Header({
                   紧凑密度
                 </span>
                 {settings.density === "compact" && <Check className="h-4 w-4 text-violet-500" />}
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() => onUpdateSettings({ liquidGlass: settings.liquidGlass === false })}
+              >
+                <Sparkles className="mr-2 h-4 w-4 text-sky-500 dark:text-sky-400" />
+                <span className="flex-1 text-zinc-800 dark:text-zinc-100 font-medium">
+                  液态玻璃搜索框
+                </span>
+                {settings.liquidGlass !== false && <Check className="h-4 w-4 text-violet-500" />}
               </DropdownMenuItem>
 
               {onCheckLinks && (

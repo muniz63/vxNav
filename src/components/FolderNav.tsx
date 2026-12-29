@@ -3,6 +3,8 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { Folder, SortOption } from "@/types";
 import { Layers, Plus, FolderPlus, Edit2, Pin, ArrowUpDown, Clock, Flame, Check, Sparkles, LayoutGrid, CheckSquare, ChevronDown } from "lucide-react";
+import { useDroppable } from "@dnd-kit/core";
+import AnimatedNumber from "@/components/AnimatedNumber";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,12 +26,44 @@ interface FolderNavProps {
   onOpenAddBookmark?: () => void;
   sortBy: SortOption;
   onSortChange: (sort: SortOption) => void;
-  onDropBookmarkToFolder?: (folderId: string) => void;
   isBatchMode?: boolean;
   onToggleBatchMode?: () => void;
 }
 
 const STORAGE_KEY_FOLDER_EXPANDED = "nav_folder_nav_expanded_v1";
+
+/** Folder tab as a dnd-kit droppable: drop a bookmark card to move it here. */
+function DroppableFolderButton({
+  folderId,
+  disabled,
+  className,
+  onClick,
+  children,
+}: {
+  folderId: string;
+  disabled: boolean;
+  className: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `folder:${folderId}`,
+    disabled,
+  });
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      data-folder-id={folderId}
+      onClick={onClick}
+      className={`${className} ${
+        isOver ? "ring-2 ring-violet-400 bg-violet-500/25 scale-105 transition-transform" : ""
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function FolderNav({
   folders,
@@ -44,19 +78,10 @@ export function FolderNav({
   onOpenAddBookmark,
   sortBy,
   onSortChange,
-  onDropBookmarkToFolder,
   isBatchMode = false,
   onToggleBatchMode,
 }: FolderNavProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [indicatorStyle, setIndicatorStyle] = useState({
-    left: 0,
-    top: 0,
-    width: 0,
-    height: 0,
-    visible: false,
-  });
-  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasUnseenRight, setHasUnseenRight] = useState(false);
 
@@ -130,46 +155,6 @@ export function FolderNav({
       container.removeEventListener("scroll", handleScroll);
     };
   }, [checkUnseenRight]);
-
-  // Compute animated indicator position
-  const updateIndicator = useCallback(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const activeBtn = container.querySelector<HTMLElement>(`[data-folder-id="${activeFolderId}"]`);
-    if (activeBtn) {
-      const containerRect = container.getBoundingClientRect();
-      const btnRect = activeBtn.getBoundingClientRect();
-      setIndicatorStyle({
-        left: btnRect.left - containerRect.left + container.scrollLeft,
-        top: btnRect.top - containerRect.top + container.scrollTop,
-        width: btnRect.width,
-        height: btnRect.height,
-        visible: true,
-      });
-    } else {
-      setIndicatorStyle((prev) => ({ ...prev, visible: false }));
-    }
-  }, [activeFolderId]);
-
-  useEffect(() => {
-    updateIndicator();
-    const timer1 = setTimeout(updateIndicator, 40);
-    const timer2 = setTimeout(updateIndicator, 140);
-    const timer3 = setTimeout(updateIndicator, 260);
-    const timer4 = setTimeout(updateIndicator, 420);
-    return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
-      clearTimeout(timer4);
-    };
-  }, [activeFolderId, folders, isExpanded, updateIndicator]);
-
-  useEffect(() => {
-    window.addEventListener("resize", updateIndicator);
-    return () => window.removeEventListener("resize", updateIndicator);
-  }, [updateIndicator]);
 
   // Reset scroll position when expanding to multi-line mode to ensure clean aligned layout
   useEffect(() => {
@@ -288,18 +273,6 @@ export function FolderNav({
                 : "flex-1 min-w-0 flex-nowrap overflow-x-auto noScrollbar"
             }`}
           >
-            {/* Animated sliding indicator */}
-            <div
-              aria-hidden="true"
-              className="absolute rounded-full bg-violet-600 pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
-              style={{
-                left: indicatorStyle.left,
-                top: indicatorStyle.top,
-                width: indicatorStyle.width,
-                height: indicatorStyle.height,
-                opacity: indicatorStyle.visible ? 1 : 0,
-              }}
-            />
 
             {/* All Bookmarks Tab */}
             <button
@@ -308,6 +281,12 @@ export function FolderNav({
               onClick={() => onSelectFolder("all")}
               className={`${tabBase} ${activeFolderId === "all" ? tabActive : tabInactive}`}
             >
+              {activeFolderId === "all" && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 -z-10 rounded-full bg-violet-600"
+                />
+              )}
               <Layers className="h-4 w-4" />
               <span>全部</span>
               <span
@@ -315,7 +294,7 @@ export function FolderNav({
                   activeFolderId === "all" ? badgeActive : badgeInactive
                 }`}
               >
-                {totalCount}
+                <AnimatedNumber value={totalCount} />
               </span>
             </button>
 
@@ -327,14 +306,20 @@ export function FolderNav({
                 onClick={() => onSelectFolder("pinned")}
                 className={`${tabBase} ${activeFolderId === "pinned" ? tabActive : tabInactive}`}
               >
-                <Pin className="h-3.5 w-3.5" />
+                {activeFolderId === "pinned" && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 -z-10 rounded-full bg-violet-600"
+                />
+              )}
+              <Pin className="h-3.5 w-3.5" />
                 <span>置顶</span>
                 <span
                   className={`rounded-full px-1.5 py-px text-[11px] leading-4 font-mono tabular-nums ${
                     activeFolderId === "pinned" ? badgeActive : badgeInactive
                   }`}
                 >
-                  {pinnedCount}
+                  <AnimatedNumber value={pinnedCount} />
                 </span>
               </button>
             )}
@@ -342,7 +327,6 @@ export function FolderNav({
             {/* User Folders */}
             {folders.map((folder) => {
               const isActive = activeFolderId === folder.id;
-              const isDragOverThis = dragOverFolderId === folder.id;
               const count = folderCounts[folder.id] || 0;
 
               return (
@@ -350,44 +334,27 @@ export function FolderNav({
                   key={folder.id}
                   className="relative group/folder flex items-center"
                 >
-                  <button
-                    type="button"
-                    data-folder-id={folder.id}
+                  <DroppableFolderButton
+                    folderId={folder.id}
+                    disabled={isGuest}
                     onClick={() => onSelectFolder(folder.id)}
-                    onDragOver={(e) => {
-                      if (isGuest) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (dragOverFolderId !== folder.id) {
-                        setDragOverFolderId(folder.id);
-                      }
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverFolderId === folder.id) {
-                        setDragOverFolderId(null);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      if (isGuest) return;
-                      e.preventDefault();
-                      setDragOverFolderId(null);
-                      onDropBookmarkToFolder?.(folder.id);
-                    }}
-                    className={`${tabBase} ${isActive ? tabActive : tabInactive} ${
-                      isDragOverThis
-                        ? "ring-2 ring-violet-400 bg-violet-500/25 scale-105 transition-transform"
-                        : ""
-                    }`}
+                    className={`${tabBase} ${isActive ? tabActive : tabInactive}`}
                   >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 -z-10 rounded-full bg-violet-600"
+                      />
+                    )}
                     <span>{folder.name}</span>
                     <span
                       className={`rounded-full px-1.5 py-px text-[11px] leading-4 font-mono tabular-nums ${
                         isActive ? badgeActive : badgeInactive
                       }`}
                     >
-                      {count}
+                      <AnimatedNumber value={count} />
                     </span>
-                  </button>
+                  </DroppableFolderButton>
 
                   {/* Edit Folder button on hover */}
                   {!isGuest && (

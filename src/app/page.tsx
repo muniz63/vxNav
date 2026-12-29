@@ -7,8 +7,66 @@ import { Bookmark, Folder, SortOption } from "@/types";
 import Header from "@/components/Header";
 import FolderNav from "@/components/FolderNav";
 import BookmarkCard from "@/components/BookmarkCard";
+import AnimatedNumber from "@/components/AnimatedNumber";
+import * as m from "motion/react-m";
+import { useReducedMotion } from "motion/react";
 import { Plus, Pin, FolderSearch, BookmarkPlus, Loader2, ChevronRight, X, Flame, Trash2 } from "lucide-react";
 import { frequentBookmarks } from "@/lib/frequent";
+import { LazyMotion } from "motion/react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  pointerWithin,
+  rectIntersection,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+
+/** Folder section as a drop target (drop a card to move it into the folder). */
+function DroppableSection({
+  dropId,
+  canDrop,
+  className,
+  children,
+}: {
+  dropId: string;
+  canDrop: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: dropId, disabled: !canDrop });
+  return (
+    <section
+      ref={setNodeRef}
+      className={`${className ?? ""} p-2 -m-2 rounded-3xl transition-all duration-200 ${
+        isOver && canDrop
+          ? "bg-violet-500/10 dark:bg-violet-500/15 ring-2 ring-dashed ring-violet-500/50"
+          : ""
+      }`}
+    >
+      {children}
+    </section>
+  );
+}
+
+// Prefer the droppable directly under the pointer (folder tabs/sections),
+// fall back to rectangle intersection for sortable card shifting.
+const collisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  return pointerCollisions.length > 0 ? pointerCollisions : rectIntersection(args);
+};
+
+// Micro-interaction features only (no layout animation: category/search
+// switching is instant by design). Loads async, out of first-screen JS.
+const loadMotionFeatures = () => import("motion/react").then((mod) => mod.domAnimation);
 
 // Modals/panels are lazy-loaded on first open (React.lazy fetches the
 // chunk only when rendered) so they stay out of the first-screen bundle.
@@ -73,6 +131,7 @@ function NavigationContent() {
   } = useBookmarkStore();
 
   const searchParams = useSearchParams();
+  const reduceMotion = useReducedMotion();
 
   // Modals state
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -95,51 +154,41 @@ function NavigationContent() {
   }
   const guestBannerDismissed = dismissedEpoch === authEpoch;
 
-  // Drag and Drop state
+  // Drag and Drop state (dnd-kit)
   const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
-  const [dragOverSectionFolderId, setDragOverSectionFolderId] = useState<string | null>(null);
+  const sensors = useSensors(
+    // Mouse/pen: 6px movement before a drag starts, clicks stay clicks.
+    // Touch pointers are ignored in BookmarkCard and handled below.
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // Touch: long-press ~200ms to drag, normal swipes still scroll.
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
-  const handleDragStart = useCallback((e: React.DragEvent, id: string) => {
-    setDraggedId(id);
-    e.dataTransfer.setData("text/plain", id);
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const id = String(event.active.id);
+    setDraggedId(id.slice(id.indexOf(":") + 1));
   }, []);
 
-  const handleDragEnd = useCallback(() => {
-    setDraggedId(null);
-    setDragOverCardId(null);
-    setDragOverSectionFolderId(null);
-  }, []);
-
-  const handleCardDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
-
-  const handleCardDragEnter = (e: React.DragEvent, targetId: string) => {
-    if (draggedId && draggedId !== targetId) {
-      setDragOverCardId(targetId);
-    }
-  };
-
-  const handleCardDrop = (e: React.DragEvent, targetId: string) => {
-    e.preventDefault();
-    const sourceId = draggedId || e.dataTransfer.getData("text/plain");
-    if (sourceId && sourceId !== targetId) {
-      reorderBookmarks(sourceId, targetId);
-    }
-    setDraggedId(null);
-    setDragOverCardId(null);
-    setDragOverSectionFolderId(null);
-  };
-
-  const handleDropToFolder = (targetFolderId: string) => {
-    if (draggedId) {
-      moveBookmarkToFolder(draggedId, targetFolderId);
-    }
-    setDraggedId(null);
-    setDragOverCardId(null);
-    setDragOverSectionFolderId(null);
-  };
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event;
+      setDraggedId(null);
+      if (!over) return;
+      const sourceId = String(active.id).slice(String(active.id).indexOf(":") + 1);
+      const overId = String(over.id);
+      if (overId.startsWith("folder:") || overId.startsWith("section:")) {
+        const targetFolderId = overId.slice(overId.indexOf(":") + 1);
+        moveBookmarkToFolder(sourceId, targetFolderId === "uncategorized" ? "" : targetFolderId);
+        return;
+      }
+      const targetId = overId.slice(overId.indexOf(":") + 1);
+      if (sourceId !== targetId) {
+        reorderBookmarks(sourceId, targetId);
+      }
+    },
+    [moveBookmarkToFolder, reorderBookmarks]
+  );
 
   // Batch Management state
   const [isBatchMode, setIsBatchMode] = useState(false);
@@ -454,6 +503,13 @@ function NavigationContent() {
       />
 
       {/* Main Content Area */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setDraggedId(null)}
+      >
       <main className="flex-1 w-full px-4 py-4 sm:px-8 max-w-[1920px] mx-auto">
 
         {/* Guest mode notice */}
@@ -525,7 +581,6 @@ function NavigationContent() {
             onOpenAddBookmark={handleCreateBookmark}
             sortBy={sortBy}
             onSortChange={handleSortChange}
-            onDropBookmarkToFolder={handleDropToFolder}
             isBatchMode={isBatchMode}
             onToggleBatchMode={() => {
               setIsBatchMode((prev) => !prev);
@@ -545,13 +600,27 @@ function NavigationContent() {
             </div>
           ) : filteredBookmarks.length === 0 ? (
             /* Empty State */
-            <div
+            <m.div
               key="empty"
-              className="card-enter flex min-h-[350px] flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-[var(--glass-bg)] p-8 text-center backdrop-blur-md"
+              initial={reduceMotion ? false : { opacity: 0, y: 14, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={
+                reduceMotion ? { duration: 0 } : { duration: 0.32, ease: [0.16, 1, 0.3, 1] }
+              }
+              className="flex min-h-[350px] flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-[var(--glass-bg)] p-8 text-center backdrop-blur-md"
             >
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-500 dark:text-violet-400 border border-violet-500/20 mb-3">
+              <m.div
+                initial={reduceMotion ? false : { scale: 0.7, rotate: -6 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={
+                  reduceMotion
+                    ? { duration: 0 }
+                    : { type: "spring", stiffness: 320, damping: 19, delay: 0.05 }
+                }
+                className="flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-500 dark:text-violet-400 border border-violet-500/20 mb-3"
+              >
                 <FolderSearch className="h-7 w-7" />
-              </div>
+              </m.div>
               <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">暂无书签</h3>
               <p className="mt-1 max-w-sm text-xs text-zinc-600 dark:text-zinc-300 font-medium">
                 {searchQuery
@@ -576,7 +645,7 @@ function NavigationContent() {
                   <span>快捷收藏</span>
                 </button>
               </div>
-            </div>
+            </m.div>
           ) : activeFolderId === "all" && !searchQuery.trim() ? (
             /* "All" View */
             <div
@@ -592,11 +661,12 @@ function NavigationContent() {
                       <span>常用</span>
                     </h3>
                     <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
-                      {frequent.length}
+                      <AnimatedNumber value={frequent.length} />
                     </span>
                   </div>
                   <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
-                    {frequent.map((bm) => (
+                    <SortableContext items={frequent.map((bm) => `frequent:${bm.id}`)} strategy={rectSortingStrategy}>
+                      {frequent.map((bm) => (
                       <BookmarkCard
                         key={bm.id}
                         bookmark={bm}
@@ -608,11 +678,13 @@ function NavigationContent() {
                         onRestore={markBookmarkAlive}
                         isGuest={!user}
                         draggable={false}
+                        dndId={`frequent:${bm.id}`}
                         isBatchMode={isBatchMode}
                         isSelected={selectedIds.includes(bm.id)}
                         onToggleSelect={handleToggleSelect}
                       />
                     ))}
+                    </SortableContext>
                   </div>
                 </section>
               )}
@@ -631,13 +703,14 @@ function NavigationContent() {
                         <span>置顶</span>
                       </h3>
                       <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
-                        {pinnedBookmarks.length}
+                        <AnimatedNumber value={pinnedBookmarks.length} />
                       </span>
                       <ChevronRight className="h-4 w-4 text-zinc-400 group-hover/title:translate-x-0.5 transition-transform" />
                     </button>
                   </div>
                   <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
-                    {pinnedBookmarks.map((bm) => (
+                    <SortableContext items={pinnedBookmarks.map((bm) => `pinned:${bm.id}`)} strategy={rectSortingStrategy}>
+                      {pinnedBookmarks.map((bm) => (
                       <BookmarkCard
                         key={bm.id}
                         bookmark={bm}
@@ -649,18 +722,13 @@ function NavigationContent() {
                         onRestore={markBookmarkAlive}
                         isGuest={!user}
                         draggable={!searchQuery.trim()}
-                        onDragStart={handleDragStart}
-                        onDragEnd={handleDragEnd}
-                        onDragOver={handleCardDragOver}
-                        onDragEnter={handleCardDragEnter}
-                        onDrop={handleCardDrop}
-                        isDragging={draggedId === bm.id}
-                        isDragOver={dragOverCardId === bm.id}
+                        dndId={`pinned:${bm.id}`}
                         isBatchMode={isBatchMode}
                         isSelected={selectedIds.includes(bm.id)}
                         onToggleSelect={handleToggleSelect}
                       />
                     ))}
+                    </SortableContext>
                   </div>
                 </section>
               )}
@@ -681,42 +749,16 @@ function NavigationContent() {
                 else if (/资讯|新闻|社区|博客/i.test(folder.name)) categoryIcon = "📰";
 
                 const hasCustomEmoji = /^[\p{Emoji}\u2600-\u27BF]/u.test(folder.name.trim());
-                const isSectionDragOver =
-                  dragOverSectionFolderId === folder.id &&
-                  draggedId &&
+                const canDropOnSection =
+                  !!draggedId &&
                   bookmarks.find((b) => b.id === draggedId)?.folderId !== folder.id;
 
                 return (
-                  <section
+                  <DroppableSection
                     key={folder.id}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (dragOverSectionFolderId !== folder.id) {
-                        setDragOverSectionFolderId(folder.id);
-                      }
-                    }}
-                    onDragLeave={(e) => {
-                      if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-                      if (dragOverSectionFolderId === folder.id) {
-                        setDragOverSectionFolderId(null);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const sourceId = draggedId || e.dataTransfer.getData("text/plain");
-                      if (sourceId) {
-                        moveBookmarkToFolder(sourceId, folder.id);
-                      }
-                      setDraggedId(null);
-                      setDragOverCardId(null);
-                      setDragOverSectionFolderId(null);
-                    }}
-                    className={`space-y-3 p-2 -m-2 rounded-3xl transition-all duration-200 ${
-                      isSectionDragOver
-                        ? "bg-violet-500/10 dark:bg-violet-500/15 ring-2 ring-dashed ring-violet-500/50"
-                        : ""
-                    }`}
+                    dropId={`section:${folder.id}`}
+                    canDrop={canDropOnSection}
+                    className="space-y-3"
                   >
                     <div className="flex items-center justify-between group/header">
                       <button
@@ -729,7 +771,7 @@ function NavigationContent() {
                           <span>{folder.name}</span>
                         </h3>
                         <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
-                          {folderBms.length}
+                          <AnimatedNumber value={folderBms.length} />
                         </span>
                         <ChevronRight className="h-4 w-4 text-zinc-400 group-hover/title:translate-x-0.5 transition-transform" />
                       </button>
@@ -746,7 +788,8 @@ function NavigationContent() {
                     </div>
 
                     <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
-                      {folderBms.map((bm) => (
+                      <SortableContext items={folderBms.map((bm) => `folder-${folder.id}:${bm.id}`)} strategy={rectSortingStrategy}>
+                        {folderBms.map((bm) => (
                         <BookmarkCard
                           key={bm.id}
                           bookmark={bm}
@@ -758,20 +801,15 @@ function NavigationContent() {
                         onRestore={markBookmarkAlive}
                           isGuest={!user}
                           draggable={!searchQuery.trim()}
-                          onDragStart={handleDragStart}
-                          onDragEnd={handleDragEnd}
-                          onDragOver={handleCardDragOver}
-                          onDragEnter={handleCardDragEnter}
-                          onDrop={handleCardDrop}
-                          isDragging={draggedId === bm.id}
-                          isDragOver={dragOverCardId === bm.id}
-                          isBatchMode={isBatchMode}
+                          dndId={`folder-${folder.id}:${bm.id}`}
+                                        isBatchMode={isBatchMode}
                           isSelected={selectedIds.includes(bm.id)}
                           onToggleSelect={handleToggleSelect}
                         />
                       ))}
+                      </SortableContext>
                     </div>
-                  </section>
+                  </DroppableSection>
                 );
               })}
 
@@ -781,41 +819,15 @@ function NavigationContent() {
                 const orphanBms = sortBookmarks(bookmarks.filter((b: Bookmark) => !knownFolderIds.has(b.folderId)));
                 if (orphanBms.length === 0) return null;
 
-                const isUncategorizedDragOver =
-                  dragOverSectionFolderId === "uncategorized" &&
-                  draggedId &&
+                const canDropOnUncategorized =
+                  !!draggedId &&
                   Boolean(bookmarks.find((b) => b.id === draggedId)?.folderId);
 
                 return (
-                  <section
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (dragOverSectionFolderId !== "uncategorized") {
-                        setDragOverSectionFolderId("uncategorized");
-                      }
-                    }}
-                    onDragLeave={(e) => {
-                      if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-                      if (dragOverSectionFolderId === "uncategorized") {
-                        setDragOverSectionFolderId(null);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const sourceId = draggedId || e.dataTransfer.getData("text/plain");
-                      if (sourceId) {
-                        moveBookmarkToFolder(sourceId, "");
-                      }
-                      setDraggedId(null);
-                      setDragOverCardId(null);
-                      setDragOverSectionFolderId(null);
-                    }}
-                    className={`space-y-3 p-2 -m-2 rounded-3xl transition-all duration-200 ${
-                      isUncategorizedDragOver
-                        ? "bg-violet-500/10 dark:bg-violet-500/15 ring-2 ring-dashed ring-violet-500/50"
-                        : ""
-                    }`}
+                  <DroppableSection
+                    dropId="section:uncategorized"
+                    canDrop={canDropOnUncategorized}
+                    className="space-y-3"
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -824,13 +836,14 @@ function NavigationContent() {
                           <span>未分类</span>
                         </h3>
                         <span className="rounded-full bg-black/10 dark:bg-white/10 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300 font-mono font-medium text-shadow-contrast">
-                          {orphanBms.length}
+                          <AnimatedNumber value={orphanBms.length} />
                         </span>
                       </div>
                     </div>
 
                     <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
-                      {orphanBms.map((bm) => (
+                      <SortableContext items={orphanBms.map((bm) => `uncategorized:${bm.id}`)} strategy={rectSortingStrategy}>
+                        {orphanBms.map((bm) => (
                         <BookmarkCard
                           key={bm.id}
                           bookmark={bm}
@@ -842,31 +855,26 @@ function NavigationContent() {
                         onRestore={markBookmarkAlive}
                           isGuest={!user}
                           draggable={!searchQuery.trim()}
-                          onDragStart={handleDragStart}
-                          onDragEnd={handleDragEnd}
-                          onDragOver={handleCardDragOver}
-                          onDragEnter={handleCardDragEnter}
-                          onDrop={handleCardDrop}
-                          isDragging={draggedId === bm.id}
-                          isDragOver={dragOverCardId === bm.id}
-                          isBatchMode={isBatchMode}
+                          dndId={`uncategorized:${bm.id}`}
+                                        isBatchMode={isBatchMode}
                           isSelected={selectedIds.includes(bm.id)}
                           onToggleSelect={handleToggleSelect}
                         />
                       ))}
+                      </SortableContext>
                     </div>
-                  </section>
+                  </DroppableSection>
                 );
               })()}
             </div>
           ) : (
             /* Filtered or Specific Folder */
             <div
-              key={`filtered-${activeFolderId}`}
+              key="filtered"
               className="card-enter space-y-4"
             >
               <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-300 font-medium text-shadow-contrast">
-                <span>共 {filteredBookmarks.length} 个书签</span>
+                <span>共 <AnimatedNumber value={filteredBookmarks.length} /> 个书签</span>
                 {searchQuery && (
                   <button
                     type="button"
@@ -879,7 +887,8 @@ function NavigationContent() {
               </div>
 
               <div className="card-grid grid grid-cols-1 min-[440px]:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[2200px]:grid-cols-7 gap-3 sm:gap-4 md:gap-4.5">
-                {filteredBookmarks.map((bm) => (
+                <SortableContext items={filteredBookmarks.map((bm) => `filtered:${bm.id}`)} strategy={rectSortingStrategy}>
+                  {filteredBookmarks.map((bm) => (
                   <BookmarkCard
                     key={bm.id}
                     bookmark={bm}
@@ -891,22 +900,38 @@ function NavigationContent() {
                         onRestore={markBookmarkAlive}
                     isGuest={!user}
                     draggable={!searchQuery.trim()}
-                    onDragStart={handleDragStart}
-                    onDragEnd={handleDragEnd}
-                    onDragOver={handleCardDragOver}
-                    onDragEnter={handleCardDragEnter}
-                    onDrop={handleCardDrop}
-                    isDragging={draggedId === bm.id}
-                    isDragOver={dragOverCardId === bm.id}
+                    dndId={`filtered:${bm.id}`}
                     isBatchMode={isBatchMode}
                     isSelected={selectedIds.includes(bm.id)}
                     onToggleSelect={handleToggleSelect}
                   />
                 ))}
+                </SortableContext>
               </div>
             </div>
           )}
       </main>
+      <DragOverlay dropAnimation={null}>
+        {draggedId ? (
+          (() => {
+            const bm = bookmarks.find((b) => b.id === draggedId);
+            return bm ? (
+              <BookmarkCard
+                bookmark={bm}
+                folder={folders.find((f) => f.id === bm.folderId)}
+                onVisit={() => {}}
+                onEdit={() => {}}
+                onDelete={() => {}}
+                onTogglePin={() => {}}
+                isGuest
+                draggable={false}
+                isOverlay
+              />
+            ) : null;
+          })()
+        ) : null}
+      </DragOverlay>
+      </DndContext>
 
       {/* Floating Batch Action Toolbar */}
       {isBatchMode && (
@@ -937,7 +962,7 @@ function NavigationContent() {
                   正在获取网站信息
                 </span>
                 <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
-                  {enrichStatus.current} / {enrichStatus.total}
+                  <AnimatedNumber value={enrichStatus.current} /> / <AnimatedNumber value={enrichStatus.total} />
                 </span>
               </div>
               <div className="h-1.5 w-44 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
@@ -1054,7 +1079,9 @@ export default function Home() {
         </div>
       }
     >
-      <NavigationContent />
+      <LazyMotion features={loadMotionFeatures}>
+        <NavigationContent />
+      </LazyMotion>
     </Suspense>
   );
 }

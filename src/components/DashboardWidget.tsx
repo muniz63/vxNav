@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, Suspense, lazy } from "react";
 import { Zap, MapPin, Navigation, RefreshCw } from "lucide-react";
 import type { WeatherData, WeatherPreference } from "./WeatherModal";
 import { renderWeatherIcon } from "./weatherIcon";
+import AnimatedNumber from "@/components/AnimatedNumber";
 
 // Weather/location modal loads on first open, not with the first screen.
 const WeatherModal = lazy(() =>
@@ -14,7 +15,7 @@ const STORAGE_PREF_KEY = "nav_weather_preference";
 const STORAGE_CACHE_KEY = "nav_weather_cached_data";
 
 export function DashboardWidget({ className = "" }: { className?: string }) {
-  const [timeStr, setTimeStr] = useState("12:38");
+  const [clock, setClock] = useState({ hours: 12, minutes: 38 });
   const [dateStr, setDateStr] = useState("9月26日 周五");
 
   const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
@@ -28,9 +29,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      const hours = now.getHours().toString().padStart(2, "0");
-      const minutes = now.getMinutes().toString().padStart(2, "0");
-      setTimeStr(`${hours}:${minutes}`);
+      setClock({ hours: now.getHours(), minutes: now.getMinutes() });
 
       const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
       const weekday = weekdays[now.getDay()];
@@ -141,7 +140,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
           <div className="flex items-center gap-1.5 min-w-0">
             {/* Temperature */}
             <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-white font-mono leading-none">
-              {weatherData ? `${weatherData.temp}°` : "--°"}
+              {weatherData ? <AnimatedNumber value={weatherData.temp} suffix="°" /> : "--°"}
             </span>
 
             {/* City & Indicator */}
@@ -169,7 +168,7 @@ export function DashboardWidget({ className = "" }: { className?: string }) {
         {/* Digital Clock & Date (Right side) */}
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-white font-mono text-shadow-contrast leading-none">
-            {timeStr}
+            <AnimatedNumber value={clock.hours} pad2 />:<AnimatedNumber value={clock.minutes} pad2 />
           </span>
           <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 text-shadow-contrast whitespace-nowrap">
             {dateStr}

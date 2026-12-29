@@ -1,6 +1,8 @@
 // NavLab service worker: offline app shell, never stale sync data.
 // Bump VERSION on each release so old caches are dropped on activate.
-const VERSION = "navlab-v1";
+// 2026-12-29: v1 was never bumped across deploys, so installed PWAs kept
+// the old worker/caches and new releases could look unchanged.
+const VERSION = "navlab-v2-20261229";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
